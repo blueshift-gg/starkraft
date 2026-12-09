@@ -47,7 +47,7 @@ fn ok(r: &ProgramResult) -> bool {
 /// `auth` and verifies it. Returns the session address.
 fn verified_session(e: &mut Env, seed: &[u8; 32], ctx: &[u8; 32], auth: Pubkey) -> (Pubkey, [u8; 64]) {
     let cfg = stark_verifier::config_by_id(33).unwrap();
-    let (statement, wire) = stark_prover::stream::prove(cfg, seed, ctx).unwrap();
+    let (statement, wire) = starkraft_test_proofs::stream(cfg, seed, ctx);
     let session = Pubkey::new_unique();
     let chunk = 3840;
     let size = starkraft_verifier_interface::state::buffered_len(wire.len(), chunk).unwrap();
@@ -91,7 +91,8 @@ fn register_ix(e: &Env, entry: Pubkey, session: Pubkey, auth: Pubkey, pq_hash: [
 
 #[test]
 fn register_from_key_proof() {
-    let registry = Pubkey::new_unique();
+    // Fixed, so the migration contexts (and their cached proofs) repeat.
+    let registry = Pubkey::new_from_array([0x62; 32]);
     unsafe { std::env::set_var("SBF_OUT_DIR", concat!(env!("CARGO_MANIFEST_DIR"), "/../target/deploy")) };
     let mut m = Mollusk::new(&registry, "starkraft_registry");
     m.add_program(&STARK, "starkraft_verifier");

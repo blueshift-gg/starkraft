@@ -34,6 +34,7 @@ solana-instruction-error = "3"
 solana-pubkey = "4"
 solana-rent = "4"
 stark-prover.workspace = true
+starkraft-test-proofs.workspace = true
 stark-solver = { workspace = true, features = ["rpc"] }
 solana-keypair = "4"
 sha512-air = { workspace = true, features = ["std"] }

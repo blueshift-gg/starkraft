@@ -157,7 +157,7 @@ fn fx() -> &'static Fx {
         let ctx = migration_context::<HostSha256>(&REG.to_bytes(), &old_pubkey, ALG, &PQ_HASH);
         let key = key_sessions(&m, &statement, &ctx);
         // A real preimage proof carrying the same context.
-        let (pd, pw) = stark_prover::stream::prove(stark_verifier::config_by_id(34).unwrap(), &[3u8; 32], &ctx).unwrap();
+        let (pd, pw) = starkraft_test_proofs::stream(stark_verifier::config_by_id(34).unwrap(), &[3u8; 32], &ctx);
         let preimage = sessions(&m, 34, &pd, &ctx, &pw);
         let (entry, _) = Pubkey::find_program_address(&[ENTRY_SEED, &old_pubkey], &REG);
         Fx { old_pubkey, entry, key, preimage, preimage_digest: pd, ctx }

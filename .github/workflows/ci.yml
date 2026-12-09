@@ -28,41 +28,93 @@ env:
   SOLANA_VERSION: "4.4.1"
 
 jobs:
-  host:
-    # The host tests are sharded: proving is dominated by grinding (up to
-    # 2^30 SHA-256 per proof-of-work), and the prover suites together take
-    # longer than one standard runner's time limit. The shards cover exactly
-    # what `cargo test --release` covers for the default members.
-    name: Host tests (${{ matrix.name }})
+  changes:
+    # Pushes to master and manual runs test everything. A pull request runs
+    # the prover's suites (the circuit analysis, the prover, its differential
+    # and malicious-prover tests) only when the proof system can have changed,
+    # and the WebAssembly proof only when that or the WebAssembly code did.
+    name: What changed
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: crates
-            name: circuit analysis, field, protocol, verifier, solver, interface, CLI; clippy
-            args: -p sha512-air -p stark-field -p stark-protocol -p stark-verifier -p stark-solver -p starkraft-verifier-interface -p starkraft-cli
-            z3: true
-            clippy: true
-          - id: prover
-            name: prover (lib and test suites other than differential and malicious)
-            args: -p stark-prover --lib --bins --examples PROVER_TESTS
-          - id: differential-wire
-            name: prover differential, wire tests
-            args: -p stark-prover --test differential -- wire_
-          - id: differential-rest
-            name: prover differential, other tests
-            args: -p stark-prover --test differential -- --skip wire_
-          - id: malicious
-            name: prover malicious-prover faults
-            args: -p stark-prover --test malicious
+    timeout-minutes: 5
+    outputs:
+      prover: ${{ steps.paths.outputs.prover }}
+      wasm: ${{ steps.paths.outputs.wasm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "prover=true" >> "$GITHUB_OUTPUT"
+            echo "wasm=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$BASE" HEAD > changed.txt
+          prover='^(crates/(field|sha512-air|protocol|prover|verifier)/|Cargo\.lock$|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)'
+          # Not `grep -q`: see scripts/e2e-localnet.sh.
+          if grep -E "$prover" changed.txt > /dev/null; then p=true; else p=false; fi
+          if [ "$p" = true ] || grep -E '^(crates/wasm|sdk/wasm)/' changed.txt > /dev/null; then w=true; else w=false; fi
+          echo "prover=$p" >> "$GITHUB_OUTPUT"
+          echo "wasm=$w" >> "$GITHUB_OUTPUT"
+
+  host:
+    name: Host tests (field, protocol, verifier, solver, interface, CLI; clippy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: 1.100.0
           components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: crates
+      - name: Tests (heavy tests are run nightly)
+        run: cargo test --release --locked -p stark-field -p stark-protocol -p stark-verifier -p stark-solver -p starkraft-verifier-interface -p starkraft-cli
+      - name: Clippy (correctness and suspicious lints are errors)
+        run: cargo clippy --release --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+
+  prover:
+    # Proving is dominated by grinding (up to 2^30 SHA-256 per proof of work),
+    # so these suites are sharded and run on the runner the `LARGE_RUNNER`
+    # repository variable names (e.g. a 16-core larger runner), else a
+    # standard one. The shards and the host job cover exactly what
+    # `cargo test --release` covers for the default members.
+    name: Prover tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.prover == 'true'
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: circuit
+            name: circuit analysis
+            args: -p sha512-air
+            z3: true
+          - id: prover
+            name: prover (lib and test suites other than differential and malicious)
+            args: -p stark-prover --lib --bins --examples PROVER_TESTS
+          - id: differential-wire
+            name: differential, wire tests
+            args: -p stark-prover --test differential -- wire_
+          - id: differential-rest
+            name: differential, other tests
+            args: -p stark-prover --test differential -- --skip wire_
+          - id: malicious
+            name: malicious-prover faults
+            args: -p stark-prover --test malicious
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.id }}
@@ -84,14 +136,15 @@ jobs:
             case "$t" in differential|malicious) ;; *) tests="$tests --test $t" ;; esac
           done
           cargo test --release --locked ${ARGS/PROVER_TESTS/$tests}
-      - name: Clippy (correctness and suspicious lints are errors)
-        if: matrix.clippy
-        run: cargo clippy --release --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
 
   programs:
+    # The end-to-end script proves with the CLI, so this job also uses the
+    # larger runner when there is one.
     name: On-chain programs + localnet e2e
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    env:
+      STARKRAFT_PROOF_CACHE: ${{ github.workspace }}/../proof-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
@@ -116,6 +169,14 @@ jobs:
           STARKRAFT_VERIFIER_ID=$(solana address -k target/deploy/starkraft_verifier-keypair.json)
           echo "STARKRAFT_VERIFIER_ID=$STARKRAFT_VERIFIER_ID" >> "$GITHUB_ENV"
           STARKRAFT_VERIFIER_ID=$STARKRAFT_VERIFIER_ID cargo-build-sbf --manifest-path registry/Cargo.toml
+      - name: Proofs of the program and registry tests (crates/test-proofs)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.STARKRAFT_PROOF_CACHE }}
+          # A proof stays valid until the proof system changes; a restored
+          # proof the verifier rejects is proved again.
+          key: proofs-${{ hashFiles('crates/field/**', 'crates/sha512-air/**', 'crates/protocol/**', 'crates/prover/**', 'crates/verifier/**', 'Cargo.lock') }}
+          restore-keys: proofs-
       - name: Program and registry tests (Mollusk)
         run: cargo test --release --locked -p starkraft-verifier -p starkraft-registry
       - name: Localnet end-to-end (incl. the TypeScript SDK)
@@ -162,6 +223,7 @@ jobs:
     # core, a few minutes here). Key proofs, the CLI cross-check and the
     # threaded browser build run nightly.
     name: WebAssembly prover and verifier (Node)
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -182,10 +244,10 @@ jobs:
         run: cargo test --release --locked -p starkraft-wasm
       - name: Build the Node package
         run: sdk/wasm/build.sh node
-      - name: Node tests (fixtures, invalid proofs, bundles, key statements, a preimage proof)
+      - name: Node tests (fixtures, invalid proofs, bundles, key statements; a preimage proof when the prover or the WebAssembly code changed)
         working-directory: sdk/wasm
         env:
-          STARKRAFT_WASM_PROVE: preimage
+          STARKRAFT_WASM_PROVE: ${{ needs.changes.outputs.wasm == 'true' && 'preimage' || '' }}
         run: node --test test/*.test.mjs
 
   supply-chain:

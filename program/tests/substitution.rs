@@ -165,7 +165,7 @@ fn fx() -> &'static Fx {
     F.get_or_init(|| {
         let ctx = [0x42u8; 32];
         let cfg = stark_verifier::config_by_id(CONFIG).unwrap();
-        let (digest, wire) = stark_prover::stream::prove(cfg, &[7u8; 32], &ctx).unwrap();
+        let (digest, wire) = starkraft_test_proofs::stream(cfg, &[7u8; 32], &ctx);
         let plan = stark_solver::scheduler::plan(cfg, wire.len(), 980);
         let links = stark_solver::scheduler::chain_for(&wire, &plan);
         let bchunk = 3840;
