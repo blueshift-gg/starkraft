@@ -56,10 +56,12 @@ cargo test --release                          # host tests
 
 | what | where | runs |
 |---|---|---|
-| host tests, circuit analysis (Z3), clippy | `cargo test --release` | every PR |
+| host tests (field, protocol, verifier, solver, interface, CLI), clippy | `cargo test --release` | every PR |
+| circuit analysis (Z3), prover suites (differential against Plonky3, malicious prover) | `cargo test --release -p sha512-air -p stark-prover` | PRs that touch the proof system (`crates/{field,sha512-air,protocol,prover,verifier}`, `Cargo.lock`); every push to `master` |
 | programs (Mollusk), localnet e2e incl. the TypeScript SDK | `scripts/e2e-localnet.sh` | every PR |
 | TypeScript SDK (vectors generated from Rust) | `sdk/ts`: `pnpm test` | every PR |
-| WASM verifier on the fixtures, a WASM preimage proof (Node) | `sdk/wasm`: `STARKRAFT_WASM_PROVE=preimage pnpm test`; `cargo test -p starkraft-wasm` | every PR |
+| WASM verifier on the fixtures (Node) | `sdk/wasm`: `pnpm test`; `cargo test -p starkraft-wasm` | every PR |
+| a WASM preimage proof (Node) | `STARKRAFT_WASM_PROVE=preimage pnpm test` | PRs that touch the proof system or the WASM code; every push to `master` |
 | WASM key and preimage proofs checked by the CLI, threaded build | `STARKRAFT_WASM_PROVE=all STARKRAFT_CLI=... pnpm test` | nightly |
 | advisories, licenses, sources | `cargo deny check` (`deny.toml`) | every PR |
 | reproducible (Docker) build of the verifier | `scripts/verifiable-build.sh` | every PR |
@@ -69,6 +71,13 @@ cargo test --release                          # host tests
 | Kani proofs (field arithmetic, verifier index/buffer arithmetic from any admitted state, instruction/header parsing, status transitions) | `scripts/kani.sh` | nightly |
 | mutation testing: field, protocol, verifier, program interface | `cargo mutants` (`.cargo/mutants.toml`) | nightly |
 | mutation testing: both programs (sBPF build per mutant; a large machine) | `scripts/mutants-programs.py` | on demand |
+
+The program and registry tests take their proofs from `crates/test-proofs`,
+which keeps each proof in `target/proof-cache` (or `$STARKRAFT_PROOF_CACHE`)
+and reuses it only after the host verifier accepts it again; the prover's own
+tests always prove. CI runs the prover suites and the end-to-end job on the
+runner named by the `LARGE_RUNNER` repository variable (e.g. a 16-core larger
+runner), else on a standard one.
 
 The circuit analysis (`crates/sha512-air/src/analysis`, SECURITY.md §2.0)
 needs `z3` on `PATH`; it skips its Z3 proof without it unless
@@ -332,8 +341,9 @@ registry                     post-quantum migration registry (starkraft_registry
 cli                          `starkraft` command
 sdk/ts                       TypeScript SDK for integrators (receipts, Consume, registry)
 crates/wasm                  WebAssembly bindings: prover and native verifier for browsers and Node
+crates/test-proofs           cached proofs for the program and registry tests
 sdk/wasm                     WASM packages (build.sh), WebGPU grinder, Node and browser tests
-fuzz                         cargo-fuzz targets, seed corpora, base proofs
+fuzz                         cargo-fuzz targets, base proofs
 scripts                      deploy.sh, verifiable-build.sh (+ Dockerfile), e2e-localnet.sh, regen-constants.sh,
                              miri.sh, kani.sh, mutants-programs.py
 idl                          JSON descriptions of both programs' instructions

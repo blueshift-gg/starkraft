@@ -2,7 +2,7 @@
 //!
 //! ```sh
 //! cargo-build-sbf --manifest-path program/Cargo.toml
-//! cargo test --release -p starkraft-verifier --test report -- --nocapture --test-threads 1
+//! cargo test --release -p starkraft-verifier --test report -- --ignored --nocapture --test-threads 1
 //! ```
 
 use mollusk_svm::Mollusk;
@@ -18,7 +18,10 @@ fn chunk() -> usize {
     std::env::var("CHUNK").ok().and_then(|s| s.parse().ok()).unwrap_or(980)
 }
 
+// A measurement (median-of-3 proving per configuration), not a check: run
+// it by hand as above.
 #[test]
+#[ignore]
 fn report() {
     println!("| config | layout | width | blowup | queries | grind | proof bytes | txs | tx bytes | total CU | max CU/ix | max CU/tx | prove ms | host verify us |");
     println!("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");

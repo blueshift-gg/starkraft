@@ -5401,7 +5401,19 @@ dependencies = [
  "stark-protocol",
  "stark-prover",
  "stark-verifier",
+ "starkraft-test-proofs",
  "starkraft-verifier-interface",
+]
+
+[[package]]
+name = "starkraft-test-proofs"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "sha2 0.10.9",
+ "stark-protocol",
+ "stark-prover",
+ "stark-verifier",
 ]
 
 [[package]]
@@ -5423,6 +5435,7 @@ dependencies = [
  "stark-prover",
  "stark-solver",
  "stark-verifier",
+ "starkraft-test-proofs",
  "starkraft-verifier-interface",
 ]
 

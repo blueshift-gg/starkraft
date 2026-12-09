@@ -60,12 +60,13 @@ fn buffered_verification_key() {
 }
 
 fn run(configs: &[StarkParams]) {
-    for &params in configs {
+    for (i, &params) in configs.iter().enumerate() {
         let cfg = stark_verifier::config_by_id(params.config_id).unwrap();
         let ctx = [4u8; 32];
         // The streaming prover (as the CLI): Plonky3's reference prover needs
-        // ~3 GB on the key layout.
-        let (digest, wire) = stark_prover::stream::prove(cfg, &[0x31u8; 32], &ctx).unwrap();
+        // ~3 GB on the key layout. One key per run, so that repeated runs
+        // cover different proofs.
+        let (digest, wire) = starkraft_test_proofs::stream(cfg, &[0x31 + i as u8; 32], &ctx);
         // Legacy-sized chunks (980 B) exceed `MAX_CHUNKS` for key proofs.
         for chunk in [1500usize, 3864] {
             let hashes = chunk_hashes::<Sha256Impl>(&wire, chunk);

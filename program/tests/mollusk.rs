@@ -8,7 +8,6 @@ use solana_instruction::{AccountMeta, Instruction};
 use solana_pubkey::Pubkey;
 use starkraft_verifier_interface::state::{SESSION_LEN, STATUS_CONSUMED, STATUS_VERIFIED, header};
 use stark_protocol::StarkParams;
-use stark_prover::encode::encode_proof;
 use stark_verifier::CFG_PREIMAGE;
 
 const CHUNK: usize = 980;
@@ -35,8 +34,7 @@ fn verify_real_proof_on_sbpf() {
     let params = StarkParams::PREIMAGE_B1024_Q15_P100;
     let preimage: [u8; 32] = core::array::from_fn(|i| (i * 3 + 1) as u8);
     let ctx = [9u8; 32];
-    let st = stark_prover::prove(&params, &params.air(), &preimage, &ctx, None);
-    let wire = encode_proof(&CFG_PREIMAGE, &st.proof, &st.digest, &ctx).unwrap();
+    let (digest, wire) = starkraft_test_proofs::reference(&CFG_PREIMAGE, &preimage, &ctx);
 
     let rent = solana_rent::Rent::default().minimum_balance(SESSION_LEN);
     let mut accounts = vec![
@@ -49,7 +47,7 @@ fn verify_real_proof_on_sbpf() {
     let links = stark_solver::scheduler::chain_for(&wire, &chunks);
 
     // Initialize (commits to the chunk chain).
-    let data = starkraft_verifier_interface::instruction::initialize_data(params.config_id, 1_000_000, &st.digest, &ctx, &links[0]);
+    let data = starkraft_verifier_interface::instruction::initialize_data(params.config_id, 1_000_000, &digest, &ctx, &links[0]);
     let r = m.process_instruction(&ix(&program_id, data, metas.clone()), &accounts);
     assert!(matches!(r.program_result, ProgramResult::Success), "{:?}", r.program_result);
     eprintln!("initialize CU: {}", r.compute_units_consumed);

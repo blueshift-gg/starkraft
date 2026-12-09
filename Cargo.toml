@@ -12,6 +12,7 @@ members = [
     "registry",
     "cli",
     "crates/wasm",
+    "crates/test-proofs",
 ]
 default-members = [
     "crates/field",
@@ -38,6 +39,7 @@ stark-verifier = { path = "crates/verifier" }
 stark-prover = { path = "crates/prover" }
 stark-solver = { path = "crates/solver", default-features = false }
 starkraft-verifier-interface = { path = "crates/program-interface" }
+starkraft-test-proofs = { path = "crates/test-proofs" }
 
 # Plonky3, pinned to the 0.8.0 release (git a21e3ed42905040ad49c519e402f018381c12d0c).
 p3-air = "=0.8.0"

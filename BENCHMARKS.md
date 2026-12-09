@@ -18,7 +18,7 @@ Reproduce:
 
 ```sh
 cargo-build-sbf --manifest-path program/Cargo.toml
-CHUNK=3840 cargo test --release -p starkraft-verifier --test report -- --nocapture --test-threads 1   # §1 streaming
+CHUNK=3840 cargo test --release -p starkraft-verifier --test report -- --ignored --nocapture --test-threads 1   # §1 streaming
 cargo test --release -p starkraft-verifier --test buffered -- --nocapture                            # §1 buffered
 cargo-build-sbf --manifest-path program/Cargo.toml --features cu-profile --sbf-out-dir target/deploy-profile
 cargo test --release -p starkraft-verifier --features cu-profile --test bench -- --nocapture --test-threads 1   # §3

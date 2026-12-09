@@ -36,3 +36,4 @@ solana-pubkey = "4"
 solana-rent = "4"
 sha512-air = { workspace = true, features = ["std"] }
 stark-prover.workspace = true
+starkraft-test-proofs.workspace = true
