@@ -1,0 +1,18 @@
+[package]
+name = "starkraft-verifier-interface"
+description = "Account layout and instruction encoding of the verifier program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+alloc = []
+
+[dependencies]
+stark-protocol.workspace = true
+stark-verifier.workspace = true
+
+[dev-dependencies]
+# The tests use the host-side encoders (`alloc`).
+starkraft-verifier-interface = { path = ".", features = ["alloc"] }

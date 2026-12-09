@@ -1,0 +1,16 @@
+{
+  "name": "@blueshift-gg/starkraft-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "starkraft prover and verifier in WebAssembly (browser and Node), built from crates/wasm",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "./build.sh",
+    "build:node": "./build.sh node",
+    "test": "node --test test/*.test.mjs",
+    "serve": "node test/serve.mjs"
+  }
+}

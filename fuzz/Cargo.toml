@@ -1,0 +1,58 @@
+[package]
+name = "starkraft-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A separate workspace: fuzz builds use sanitizer/coverage flags and must not
+# share a target directory or lockfile with the main workspace.
+[workspace]
+members = [".", "gen-corpus"]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+pinocchio = "=0.11.2"
+solana-account-view = "=2.1.0"
+# Off-chain `find_program_address` (the registry's entry PDA) needs curve25519.
+solana-address = { version = "2", features = ["curve25519"] }
+stark-field = { path = "../crates/field" }
+stark-protocol = { path = "../crates/protocol" }
+stark-verifier = { path = "../crates/verifier", features = ["alloc"] }
+stark-prover = { path = "../crates/prover" }
+starkraft-verifier-interface = { path = "../crates/program-interface" }
+starkraft-registry = { path = "../registry", features = ["no-entrypoint"] }
+
+# Mirror the main workspace's release profile semantics (what runs on-chain):
+# overflow checks on, except in the field crate. Run targets with `-O` so
+# cargo-fuzz does not force debug assertions/overflow checks everywhere.
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[profile.release.package.stark-field]
+overflow-checks = false
+
+[[bin]]
+name = "verifier_stream"
+path = "fuzz_targets/verifier_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "verifier_state"
+path = "fuzz_targets/verifier_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_ix"
+path = "fuzz_targets/program_ix.rs"
+test = false
+doc = false
+bench = false

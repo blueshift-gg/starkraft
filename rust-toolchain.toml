@@ -1,0 +1,6 @@
+# Host toolchain (tests, CLI, prover). The on-chain programs are built by
+# `cargo-build-sbf` with Solana's platform tools, independently of this.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy"]
+profile = "minimal"

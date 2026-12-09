@@ -1,0 +1,80 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/field",
+    "crates/sha512-air",
+    "crates/protocol",
+    "crates/verifier",
+    "crates/prover",
+    "crates/solver",
+    "crates/program-interface",
+    "program",
+    "registry",
+    "cli",
+    "crates/wasm",
+]
+default-members = [
+    "crates/field",
+    "crates/sha512-air",
+    "crates/protocol",
+    "crates/verifier",
+    "crates/prover",
+    "crates/solver",
+    "crates/program-interface",
+    "cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+stark-field = { path = "crates/field" }
+sha512-air = { path = "crates/sha512-air" }
+stark-protocol = { path = "crates/protocol" }
+stark-verifier = { path = "crates/verifier" }
+stark-prover = { path = "crates/prover" }
+stark-solver = { path = "crates/solver", default-features = false }
+starkraft-verifier-interface = { path = "crates/program-interface" }
+
+# Plonky3, pinned to the 0.8.0 release (git a21e3ed42905040ad49c519e402f018381c12d0c).
+p3-air = "=0.8.0"
+p3-baby-bear = "=0.8.0"
+p3-challenger = "=0.8.0"
+p3-commit = "=0.8.0"
+p3-dft = "=0.8.0"
+p3-field = "=0.8.0"
+p3-fri = "=0.8.0"
+p3-matrix = "=0.8.0"
+p3-merkle-tree = "=0.8.0"
+p3-sha256 = "=0.8.0"
+p3-symmetric = "=0.8.0"
+p3-uni-stark = "=0.8.0"
+p3-security = "=0.8.0"
+
+sha2 = { version = "0.10", default-features = false }
+rand = "0.10"
+hex = "0.4"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+overflow-checks = true
+
+[profile.release.package.stark-field]
+overflow-checks = false
+
+# Mutation testing (`cargo mutants`, see `.cargo/mutants.toml`): release code
+# generation and overflow checks without fat LTO, so each mutant rebuilds in
+# seconds rather than minutes.
+[profile.mutants]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[profile.mutants.package.stark-field]
+overflow-checks = false
+

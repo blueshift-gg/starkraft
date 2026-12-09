@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GPU grinding test</title>
+<!--
+  Cross-checks the WebGPU proof-of-work search (../gpu-grind.mjs) against a
+  CPU reference (crypto.subtle). Serve with `node test/serve.mjs` and open
+  /test/gpu-grind.html; the verdict is in #result ("PASS ..." or "FAIL ...").
+-->
+<pre id="log"></pre>
+<p id="result">running…</p>
+<script type="module">
+import { P, createGpuSearch, openGpu } from '../gpu-grind.mjs';
+
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+
+/** mont(w) = w · 2^32 mod p, the word hashed for witness w. */
+const mont = (w) => Number((BigInt(w) << 32n) % BigInt(P));
+
+/** The reference: the smallest w in [0, end) passing `bits`, or -1. */
+async function cpuGrind(prefix, bits, end = P) {
+  const mask = 2 ** bits - 1;
+  for (let base = 0; base < end; base += 4096) {
+    const n = Math.min(4096, end - base);
+    const ds = await Promise.all(Array.from({ length: n }, (_, j) => {
+      const m = new Uint8Array(36);
+      m.set(prefix);
+      new DataView(m.buffer).setUint32(32, mont(base + j), true);
+      return crypto.subtle.digest('SHA-256', m);
+    }));
+    for (let j = 0; j < n; j++) if (((new DataView(ds[j]).getUint32(28, false) & mask) >>> 0) === 0) return base + j;
+  }
+  return -1;
+}
+
+async function prefixes(k) {
+  const out = [new Uint8Array(32), new Uint8Array(32).fill(0xff)];
+  for (let i = 0; out.length < k; i++) out.push(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`prefix ${i}`))));
+  return out;
+}
+
+let fails = 0, checks = 0;
+function check(what, got, want) {
+  checks++;
+  if (got !== want) { fails++; log(`FAIL ${what}: gpu ${got}, cpu ${want}`); }
+  else log(`ok   ${what}: ${got}`);
+}
+
+try {
+  const gpu = await openGpu();
+  if (!gpu) throw new Error('no WebGPU adapter');
+  log(`adapter: ${gpu.adapter}`);
+  const big = await createGpuSearch(gpu.device);
+  // Tiny ranges: hits land in later ranges, with two ranges in flight.
+  const small = await createGpuSearch(gpu.device, { batch: 4096 });
+  const odd = await createGpuSearch(gpu.device, { batch: 1000 });
+  const ps = await prefixes(6);
+  // Montgomery forms as Plonky3 computes them (Val::from_u32(w).to_unique_u32()).
+  check('mont(1)', mont(1), 0x0ffffffe);
+  check('mont(p - 1)', mont(P - 1), P - 0x0ffffffe);
+  for (const [pi, p] of ps.entries()) {
+    for (const bits of [8, 12, 16]) {
+      const want = await cpuGrind(p, bits);
+      check(`prefix ${pi} bits ${bits} (2^26 ranges)`, await big.search(p, bits), want);
+      check(`prefix ${pi} bits ${bits} (4096 ranges)`, await small.search(p, bits), want);
+      check(`prefix ${pi} bits ${bits} (1000 ranges)`, await odd.search(p, bits), want);
+    }
+  }
+  // A bounded search without a witness, and one whose bound cuts it off.
+  for (const [pi, p] of ps.slice(0, 2).entries()) {
+    const want = await cpuGrind(p, 24, 5000);
+    check(`prefix ${pi} bits 24 below 5000`, await small.search(p, 24, undefined, 5000), want);
+  }
+  {
+    const p = ps[2], w = await cpuGrind(p, 12);
+    check('bound just past the witness', await odd.search(p, 12, undefined, w + 1), w);
+    check('bound at the witness', await odd.search(p, 12, undefined, w), await cpuGrind(p, 12, w));
+  }
+  // Nonces near p (the top of the field): the last range is clipped at p.
+  {
+    const p = ps[3];
+    let scanned = 0;
+    const t = performance.now();
+    const w = await big.search(p, 28, (n) => { scanned += n; });
+    const s = (performance.now() - t) / 1000;
+    log(`bits 28: witness ${w} after ${scanned} nonces in ${s.toFixed(3)} s (${(scanned / s / 1e9).toFixed(2)} GH/s)`);
+    if (w >= 0) {
+      const d = new DataView(await crypto.subtle.digest('SHA-256', (() => { const m = new Uint8Array(36); m.set(p); new DataView(m.buffer).setUint32(32, mont(w), true); return m; })()));
+      check('bits 28 witness passes', (d.getUint32(28, false) & (2 ** 28 - 1)) >>> 0, 0);
+    }
+  }
+  {
+    // Full-field scan rate (31 bits, mostly no hit).
+    let scanned = 0;
+    const t = performance.now();
+    const w = await big.search(ps[4], 31, (n) => { scanned += n; });
+    const s = (performance.now() - t) / 1000;
+    log(`bits 31 full search: ${w} after ${scanned} nonces in ${s.toFixed(3)} s (${(scanned / s / 1e9).toFixed(2)} GH/s)`);
+    if (w < 0) check('full scan covers [0, p)', scanned, P);
+  }
+  // The synchronous path the prover uses (a worker blocking in Atomics.wait).
+  const worker = new Worker(new URL('./gpu-grind-worker-test.mjs', import.meta.url), { type: 'module' });
+  const r = await new Promise((res) => { worker.onmessage = (e) => res(e.data); worker.onerror = (e) => res({ error: e.message }); });
+  if (r.error) throw new Error(r.error);
+  log(`grinder: ${r.adapter}, calibrated ${(r.rate / 1e9).toFixed(2)} GH/s`);
+  for (const { i, bits, w } of r.results) check(`sync grind prefix ${i} bits ${bits}`, w, await cpuGrind(ps[i], bits));
+  document.getElementById('result').textContent = fails ? `FAIL ${fails} of ${checks}` : `PASS ${checks} checks`;
+} catch (e) {
+  document.getElementById('result').textContent = `FAIL ${e?.message ?? e}`;
+}
+</script>

@@ -1,0 +1,9 @@
+[package]
+name = "starkraft-fuzz-gen-corpus"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+stark-verifier = { path = "../../crates/verifier", features = ["alloc"] }
+stark-prover = { path = "../../crates/prover" }

@@ -1,0 +1,38 @@
+[package]
+name = "starkraft-registry"
+description = "Post-quantum migration registry: records Ed25519 key -> PQC key bindings proven by key-proof STARKs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "starkraft_registry"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Build without the entrypoint (host-side helpers for the CLI and tests).
+no-entrypoint = []
+
+[dependencies]
+pinocchio = { version = "=0.11.2", features = ["cpi"] }
+pinocchio-system = "=0.6.1"
+sha512-air.workspace = true
+stark-protocol.workspace = true
+starkraft-verifier-interface.workspace = true
+stark-verifier.workspace = true
+
+# `sol_log_` for the registration log line.
+[target.'cfg(target_os = "solana")'.dependencies]
+solana-define-syscall = "5.4"
+
+[dev-dependencies]
+starkraft-verifier-interface = { workspace = true, features = ["alloc"] }
+mollusk-svm = "0.17.1"
+solana-account = "5"
+solana-instruction = "4"
+solana-instruction-error = "3"
+solana-pubkey = "4"
+solana-rent = "4"
+sha512-air = { workspace = true, features = ["std"] }
+stark-prover.workspace = true

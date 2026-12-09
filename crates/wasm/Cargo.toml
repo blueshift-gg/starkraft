@@ -1,0 +1,61 @@
+[package]
+name = "starkraft-wasm"
+description = "WebAssembly bindings: the streaming prover and the native streaming verifier for browsers and Node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Multi-threaded proving in browsers (Web Workers + SharedArrayBuffer).
+# Needs nightly, `-C target-feature=+atomics,+bulk-memory` and
+# `-Z build-std=panic_abort,std`: see `sdk/wasm/build.sh`.
+threads = ["dep:wasm-bindgen-rayon"]
+
+[dependencies]
+sha512-air = { workspace = true, features = ["std"] }
+stark-protocol = { workspace = true, features = ["std"] }
+stark-prover = { workspace = true, features = ["progress", "external-grinder"] }
+stark-verifier = { workspace = true, features = ["alloc"] }
+num-bigint = "0.4"
+zeroize = "1"
+# Devnet transactions (`devnet`): the solver's builders and chunk plan,
+# without its RPC client, so the browser sends what `starkraft submit` sends.
+stark-solver.workspace = true
+starkraft-verifier-interface = { workspace = true, features = ["alloc"] }
+starkraft-registry = { path = "../../registry", features = ["no-entrypoint"] }
+solana-hash = "4.7"
+solana-instruction = "4"
+solana-keypair = "4"
+solana-message = "5.1"
+solana-pubkey = "4"
+solana-signer = "4"
+solana-transaction = { version = "5.1", features = ["wincode", "serde"] }
+wincode = "0.6"
+bincode = "1.3"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+# Fresh randomness from `crypto.getRandomValues` (getrandom 0.4, through
+# rand 0.10's `ThreadRng`; the feature alone selects the backend).
+getrandom = { version = "0.4", features = ["wasm_js"] }
+# solana-keypair depends on rand 0.9 (getrandom 0.3), which compiles for
+# wasm32-unknown-unknown only with this feature. Keys here come from
+# getrandom 0.4 above (`Keypair::new_from_array`).
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+wasm-bindgen-rayon = { version = "1.3", features = ["no-bundler"], optional = true }
+
+[dev-dependencies]
+stark-solver = { workspace = true, features = ["rpc"] }
+# Signature checks of the built transactions (tests only).
+solana-transaction = { version = "5.1", features = ["wincode", "serde", "verify"] }
+
+[package.metadata.wasm-pack.profile.release]
+# The workspace's release profile (fat LTO, overflow checks) is used as is;
+# wasm-opt runs separately in `sdk/wasm/build.sh`.
+wasm-opt = false

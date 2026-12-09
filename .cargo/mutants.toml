@@ -1,0 +1,117 @@
+# Mutation testing with cargo-mutants (https://mutants.rs); see README "Checks".
+#
+#   cargo mutants -p stark-field -p stark-protocol -p stark-verifier -p starkraft-verifier-interface --jobs 4
+#
+# Every mutant of these crates runs the field's differential tests and the
+# verifier's fixture tests (`crates/verifier/tests/fixtures.rs`: pre-generated
+# proofs of both configurations plus targeted invalid variants, about a
+# second), never the prover. The on-chain programs need an sBPF build per
+# mutant: `scripts/mutants-programs.py` (a big machine; see README).
+
+# Release code generation with overflow checks, without fat LTO.
+profile = "mutants"
+test_package = ["stark-field", "stark-protocol", "stark-verifier", "starkraft-verifier-interface"]
+additional_cargo_test_args = ["--lib", "--tests"]
+minimum_test_timeout = 60
+
+# Not run on the host: profiling-only code (CU accounting in `cu-profile`
+# builds on sBPF; `remaining()` is 0 elsewhere) and the sBPF hash syscall.
+# Kani harnesses (`cfg(kani)`, `scripts/kani.sh`) are not compiled either.
+exclude_globs = ["crates/verifier/src/profile.rs", "crates/protocol/src/trace.rs", "crates/verifier/src/kani_proofs.rs"]
+
+# Equivalent mutants (no test can kill them). Each entry says why.
+exclude_re = [
+    # Kani harness modules inside the crates (`#[cfg(kani)] mod proofs`).
+    '(in |replace )proofs::',
+    # Lazy reduction: replacing an intermediate `% p` by `+ p` changes the
+    # u64 accumulator by a multiple of p without overflowing it (every
+    # accumulator stays below 4 p^2 + p < 2^64), and the final reduction
+    # gives the same residue.
+    'crates/field/src/extension\.rs:65:69: replace % with \+ in Ext::square',
+    'crates/field/src/extension\.rs:66:51: replace % with \+ in Ext::square',
+    'crates/field/src/extension\.rs:69:82: replace % with \+ in Ext::square',
+    'crates/field/src/wide\.rs:66:74: replace % with \+ in ExtW::square',
+    'crates/field/src/wide\.rs:67:56: replace % with \+ in ExtW::square',
+    'crates/field/src/wide\.rs:70:50: replace % with \+ in ExtW::square',
+    # The same in the constraint folder: `ExtW` operands that are congruent
+    # but not reduced (c + p instead of c mod p, c < 2^32) give congruent
+    # results through +, -, * (no u64 overflow), and the folded sum is
+    # reduced (`to_ext`) before the comparison.
+    'crates/verifier/src/air\.rs:(92:38|110:29|114:29): replace % with \+',
+    # FROB_Z = 11^((p-1)/4): p - 1 is divisible by 4, so (p+1)/4 and p/4
+    # floor to the same exponent.
+    'crates/field/src/extension\.rs:168:27: replace - with [+/]',
+    # The SBF syscall hash is not compiled on the host (Mollusk runs it).
+    'impl Hash256 for SbfSha256',
+
+    # ---- crates/verifier ----
+    # Bounds derived as maxima over the supported configurations: the tests
+    # assert each is exactly what the wire needs (`MAX_ITEM` is the largest
+    # item, `max_item_bytes`/`ood_item_bytes` match the fixtures and every
+    # reshape). What survives cannot change those values: the FRI-row floor
+    # of MAX_ITEM and FRI_LEAF_MAX (a FRI row is never the largest item of a
+    # supported configuration), ties (`>` vs `>=` in `max` and the
+    # maxima), and KEYED_POINTS' extra scratch (unused denominators).
+    'crates/verifier/src/state\.rs:(51|67):',
+    'crates/verifier/src/config\.rs:(144:25|152:20): replace > with >= in VerifierConfig::max_item_bytes',
+    'crates/verifier/src/config\.rs:163:45: replace > with >= in VerifierConfig::max_log_arity',
+    # The roots item (64 bytes) is always larger than the FRI-root item
+    # (32 + a 4-byte witness), so a smaller FRI-root size never matters;
+    # `64 + 0` (no grinding before zeta) is `64 - 0`.
+    'crates/verifier/src/config\.rs:(135|136):16: replace \+ with - in VerifierConfig::max_item_bytes',
+    'crates/verifier/src/streaming\.rs:631:65: replace \+ with \*',
+    'crates/verifier/src/air\.rs:371:73: replace \+ with \*',
+    # Only compiled with the `alloc` feature (a host convenience the program
+    # tests use); the verifier's own tests build without it.
+    'Session::default_boxed',
+    # `cu-profile` accounting (sBPF profiling builds only; not compiled here).
+    'crates/verifier/src/state\.rs:293:',
+    'crates/verifier/src/streaming\.rs:(465|567|568|602|603|730|731|793|794|847):',
+    # The aligned fast path of `step_inner`: a mutant that always copies
+    # through the item buffer verifies the same bytes (the misaligned and
+    # chunked tests take that path on purpose).
+    'crates/verifier/src/streaming\.rs:914:75: replace % with [/+] in step_inner',
+    # `fill_ood`: with `have == head.len()` (or `need == head.len()`) the
+    # copy it would add is empty.
+    'crates/verifier/src/streaming\.rs:(707:13: replace < with <=|711:24: replace > with >=) in fill_ood',
+    # Every supported configuration has exactly one FRI layer: the layer-0
+    # shift is 0 (so `>>`/`<<` by it, and TREE_FRI0 ± 0, agree), and the
+    # point advanced past the last layer is never read.
+    'crates/verifier/src/streaming\.rs:(318:58|348:58|595:66): replace >> with <<',
+    'crates/verifier/src/streaming\.rs:(471:32|789:25): replace \+ with -',
+    'crates/verifier/src/streaming\.rs:(374|375):\d+: .* in fold_layer',
+    # `lp = la - k - 1` in `fold_layer`: with any larger lp' the twiddle is
+    # w_{2^(lp'+1)}^-rev(m, lp') = w_{2^(lp+1)}^-rev(m, lp) (rev(m, lp') =
+    # rev(m, lp) 2^(lp'-lp)), so the fold is unchanged.
+    'crates/verifier/src/streaming\.rs:358:\d+: replace - with [+/] in fold_layer',
+    # Grinding parameters: no configuration grinds before `zeta`
+    # (ood_pow_bits = 0) and all grind at the other three sites (> 0), so
+    # `bits > 0` and `bits >= 0`, and x + 0 and x - 0, agree.
+    'crates/verifier/src/streaming\.rs:178:32: replace \+ with - in pump',
+    'crates/verifier/src/config\.rs:207:13: replace \+ with - in VerifierConfig::ood_end_offset',
+    'crates/verifier/src/streaming\.rs:449:\d+: .* in process_transcript_item',
+    'crates/verifier/src/streaming\.rs:(477:34|500:33): replace > with >= in process_transcript_item',
+    'crates/verifier/src/streaming\.rs:742:29: replace > with >= in process_ood',
+    # Where the batch PoW witness sits: no configuration's claimed values
+    # end exactly at the end of the state's head (`n_ood == OOD_HEAD_BYTES`).
+    'crates/verifier/src/streaming\.rs:744:30: replace < with <= in process_ood',
+    # Match guards made `true` on the last valid `qstep` arm: `check_bounds`
+    # has already refused every other value, so the fall-through arm (an
+    # error) is unreachable either way.
+    'crates/verifier/src/streaming\.rs:(95:30|211:14|590:14): replace match guard',
+    # `next_leaf` scans from q instead of q + 1: query q's own leaf is
+    # filtered out by `!= cur`.
+    'crates/verifier/src/streaming\.rs:247:8: replace \+ with \* in next_leaf',
+    # Insertion sort of u32 indices: moving equal elements is unobservable.
+    'crates/verifier/src/streaming\.rs:668:33: replace > with >= in insertion_sort',
+    # The folder's constraint count is read only inside `assert_gated`, whose
+    # gated builder folds convolutions with the default (per-constraint)
+    # method; the fast path's count update is never read.
+    'crates/verifier/src/air\.rs:158:20: replace \+= with [-*]= in .*assert_folded_conv',
+    # Neither layout has a last-row constraint (`zeta_tables` and its tests
+    # still check the selector's value).
+    'is_last_row -> ExtW with Default::default\(\)',
+    # Fast paths for periodic values 0 and 1: the general arm (v * l) gives
+    # the same value.
+    'crates/verifier/src/air\.rs:(435|436):21: delete match arm [01] in keyed_periodic',
+]

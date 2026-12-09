@@ -1,0 +1,40 @@
+[package]
+name = "starkraft-verifier"
+description = "Solana program: streaming verification of SHA-512 preimage STARK proofs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "starkraft_verifier"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+# Build without the entrypoint (for host-side layout helpers).
+no-entrypoint = []
+# Per-category compute-unit accounting stored in the session (benchmarks only).
+cu-profile = ["stark-verifier/cu-profile"]
+
+[dependencies]
+pinocchio = "=0.11.2"
+stark-field.workspace = true
+stark-protocol.workspace = true
+stark-verifier.workspace = true
+starkraft-verifier-interface.workspace = true
+
+[dev-dependencies]
+stark-verifier = { workspace = true, features = ["alloc"] }
+starkraft-verifier-interface = { workspace = true, features = ["alloc"] }
+mollusk-svm = "0.17.1"
+solana-account = "5"
+solana-instruction = "4"
+solana-instruction-error = "3"
+solana-pubkey = "4"
+solana-rent = "4"
+stark-prover.workspace = true
+stark-solver = { workspace = true, features = ["rpc"] }
+solana-keypair = "4"
+sha512-air = { workspace = true, features = ["std"] }
+rand.workspace = true

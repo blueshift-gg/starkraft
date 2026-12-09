@@ -1,0 +1,199 @@
+name: CI
+
+# Changes that cannot affect any job (docs, IDLs) run nothing.
+on:
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'idl/**'
+      - '**/.gitignore'
+  push:
+    branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'idl/**'
+      - '**/.gitignore'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The circuit analysis must run its Z3 proof, never skip it.
+  STARKRAFT_REQUIRE_Z3: "1"
+  SOLANA_VERSION: "4.4.1"
+
+jobs:
+  host:
+    # The host tests are sharded: proving is dominated by grinding (up to
+    # 2^30 SHA-256 per proof-of-work), and the prover suites together take
+    # longer than one standard runner's time limit. The shards cover exactly
+    # what `cargo test --release` covers for the default members.
+    name: Host tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: crates
+            name: circuit analysis, field, protocol, verifier, solver, interface, CLI; clippy
+            args: -p sha512-air -p stark-field -p stark-protocol -p stark-verifier -p stark-solver -p starkraft-verifier-interface -p starkraft-cli
+            z3: true
+            clippy: true
+          - id: prover
+            name: prover (lib and test suites other than differential and malicious)
+            args: -p stark-prover --lib --bins --examples PROVER_TESTS
+          - id: differential-wire
+            name: prover differential, wire tests
+            args: -p stark-prover --test differential -- wire_
+          - id: differential-rest
+            name: prover differential, other tests
+            args: -p stark-prover --test differential -- --skip wire_
+          - id: malicious
+            name: prover malicious-prover faults
+            args: -p stark-prover --test malicious
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.id }}
+      - name: Install Z3
+        if: matrix.z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+      - name: Tests (heavy tests are run nightly)
+        env:
+          # Two tests at a time keeps the prover test binaries within a
+          # standard runner's memory.
+          RUST_TEST_THREADS: "2"
+          ARGS: ${{ matrix.args }}
+        run: |
+          # PROVER_TESTS: every integration test of the prover except the
+          # suites that have shards of their own.
+          tests=""
+          for f in crates/prover/tests/*.rs; do
+            t=$(basename "$f" .rs)
+            case "$t" in differential|malicious) ;; *) tests="$tests --test $t" ;; esac
+          done
+          cargo test --release --locked ${ARGS/PROVER_TESTS/$tests}
+      - name: Clippy (correctness and suspicious lints are errors)
+        if: matrix.clippy
+        run: cargo clippy --release --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+
+  programs:
+    name: On-chain programs + localnet e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install Solana ${{ env.SOLANA_VERSION }}
+        run: |
+          sh -c "$(curl -sSfL "https://release.anza.xyz/v${SOLANA_VERSION}/install")"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Build programs
+        # The registry trusts exactly this verifier: every later step (the
+        # registry's host-side tests included) must see the same id.
+        run: |
+          cargo-build-sbf --manifest-path program/Cargo.toml
+          STARKRAFT_VERIFIER_ID=$(solana address -k target/deploy/starkraft_verifier-keypair.json)
+          echo "STARKRAFT_VERIFIER_ID=$STARKRAFT_VERIFIER_ID" >> "$GITHUB_ENV"
+          STARKRAFT_VERIFIER_ID=$STARKRAFT_VERIFIER_ID cargo-build-sbf --manifest-path registry/Cargo.toml
+      - name: Program and registry tests (Mollusk)
+        run: cargo test --release --locked -p starkraft-verifier -p starkraft-registry
+      - name: Localnet end-to-end (incl. the TypeScript SDK)
+        run: ./scripts/e2e-localnet.sh
+      - name: Native build hashes (not the verifiable build)
+        run: sha256sum target/deploy/*.so
+
+  verifiable-build:
+    name: Verifiable (Docker) build of the verifier
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Without a verifier id only the verifier is built: CI's registry
+      # trusts a throwaway verifier, so its hash means nothing.
+      - name: scripts/verifiable-build.sh
+        run: ./scripts/verifiable-build.sh
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sdk/ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdk/ts/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  wasm:
+    # The single-threaded Node package: the WASM verifier against the native
+    # prover's fixtures, and one WASM preimage proof (1.5–2.5 min on a fast
+    # core, a few minutes here). Key proofs, the CLI cross-check and the
+    # threaded browser build run nightly.
+    name: WebAssembly prover and verifier (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: wasm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install wasm-pack 0.15.0 (fetches wasm-bindgen 0.2.130, as in Cargo.lock)
+        run: cargo install --locked wasm-pack --version 0.15.0
+      - name: Host tests of the bindings' operations
+        run: cargo test --release --locked -p starkraft-wasm
+      - name: Build the Node package
+        run: sdk/wasm/build.sh node
+      - name: Node tests (fixtures, invalid proofs, bundles, key statements, a preimage proof)
+        working-directory: sdk/wasm
+        env:
+          STARKRAFT_WASM_PROVE: preimage
+        run: node --test test/*.test.mjs
+
+  supply-chain:
+    name: cargo-deny (advisories, licenses, sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check advisories bans licenses sources

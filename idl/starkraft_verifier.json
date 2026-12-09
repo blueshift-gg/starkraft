@@ -1,0 +1,440 @@
+{
+  "address": "CRo58HKbghnHac1v1wdTLkC5sEYgw6mzcTF1bGfbTkc5",
+  "metadata": {
+    "name": "starkraft_verifier",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Streaming zero-knowledge STARK verifier: proves knowledge of an Ed25519 seed (config 33) or a SHA-512 preimage (config 34), bound to a 32-byte context. Not an Anchor program: one-byte instruction tags; account discriminators are the 8-byte magic.",
+    "repository": "https://github.com/blueshift-gg/starkraft"
+  },
+  "instructions": [
+    {
+      "name": "initialize",
+      "docs": [
+        "Creates a streaming verification session: commits to the statement, context and the hash chain of proof chunks. The account must be exactly SESSION_LEN (19,052) bytes."
+      ],
+      "discriminator": [
+        0
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "Rent refund address; the only party that may consume."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "config_id",
+          "type": "u16"
+        },
+        {
+          "name": "expiration_slot",
+          "type": "u64"
+        },
+        {
+          "name": "statement",
+          "docs": [
+            "Config 33: Ed25519 point x||y; config 34: SHA-512 digest."
+          ],
+          "type": {
+            "array": [
+              "u8",
+              64
+            ]
+          }
+        },
+        {
+          "name": "context",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "chain",
+          "docs": [
+            "Hash-chain head over the proof chunks."
+          ],
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "write",
+      "docs": [
+        "Buffered sessions: writes committed chunk `index` (the chunk's proof bytes follow the fields). Any order, each chunk once; the bytes must hash to the chunk-table entry, which is then zeroed."
+      ],
+      "discriminator": [
+        1
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "padding",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        },
+        {
+          "name": "index",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "verify",
+      "docs": [
+        "Streaming sessions: verifies the next committed proof chunk (the proof bytes follow the fields). Permissionless: the hash chain fixes the bytes."
+      ],
+      "discriminator": [
+        2
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "padding",
+          "type": {
+            "array": [
+              "u8",
+              3
+            ]
+          }
+        },
+        {
+          "name": "offset",
+          "type": "u32"
+        },
+        {
+          "name": "next_link",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "finalize",
+      "docs": [
+        "Marks a fully verified streaming session VERIFIED."
+      ],
+      "discriminator": [
+        3
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "consume",
+      "docs": [
+        "Single-use: the authority marks a verified session CONSUMED for an expected context."
+      ],
+      "discriminator": [
+        4
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        },
+        {
+          "name": "authority",
+          "signer": true
+        }
+      ],
+      "args": [
+        {
+          "name": "expected_context",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "close",
+      "docs": [
+        "Closes an expired or consumed session, refunding the authority."
+      ],
+      "discriminator": [
+        5
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        },
+        {
+          "name": "recipient",
+          "docs": [
+            "Must be the session authority."
+          ],
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "verify_buffered",
+      "docs": [
+        "Buffered sessions: once every chunk is written, verifies up to the configuration's next cut; the last call writes the receipt (status verified). Calls are interchangeable."
+      ],
+      "discriminator": [
+        6
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "initialize_buffered",
+      "docs": [
+        "Creates a buffered verification session: commits to the statement, context and a table of chunk hashes SHA-256(\"starkraft/chunk/v2\" || chunk), one 32-byte entry per chunk, which follow the fields. The account must be exactly SESSION_LEN + proof_len + 32 * ceil(proof_len / chunk_len) bytes."
+      ],
+      "discriminator": [
+        7
+      ],
+      "accounts": [
+        {
+          "name": "session",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "authority",
+          "docs": [
+            "Rent refund address; the only party that may consume."
+          ]
+        }
+      ],
+      "args": [
+        {
+          "name": "config_id",
+          "type": "u16"
+        },
+        {
+          "name": "expiration_slot",
+          "type": "u64"
+        },
+        {
+          "name": "statement",
+          "docs": [
+            "Config 33: Ed25519 point x||y; config 34: SHA-512 digest."
+          ],
+          "type": {
+            "array": [
+              "u8",
+              64
+            ]
+          }
+        },
+        {
+          "name": "context",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "chunk_len",
+          "docs": [
+            "Chunk length (>= 256); the last chunk may be shorter."
+          ],
+          "type": "u32"
+        },
+        {
+          "name": "proof_len",
+          "docs": [
+            "Proof length (<= 262,144 bytes; at most 96 chunks)."
+          ],
+          "type": "u32"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Session",
+      "discriminator": [
+        83,
+        82,
+        75,
+        83,
+        69,
+        83,
+        83,
+        49
+      ]
+    }
+  ],
+  "types": [
+    {
+      "name": "Session",
+      "docs": [
+        "Session header (the verifier state, item buffer and, for buffered sessions, the proof buffer and chunk table follow)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "expiration_slot",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "docs": [
+              "0 verifying, 1 verified, 2 consumed"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "config_id",
+            "type": "u32"
+          },
+          {
+            "name": "receipt",
+            "docs": [
+              "SHA-256(\"starkraft/receipt/v2\" || config_id || statement || context)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "buf_len",
+            "type": "u32",
+            "docs": [
+              "Buffered sessions: proof length (zero when streaming)."
+            ]
+          },
+          {
+            "name": "chunk_len",
+            "docs": [
+              "Buffered sessions: chunk length (zero when streaming)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "chain",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            },
+            "docs": [
+              "Streaming sessions: head of the remaining hash chain (zero once every chunk is accepted; zero for buffered sessions)."
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "code": 1,
+      "name": "BadSession",
+      "msg": "Not a session account of this program"
+    },
+    {
+      "code": 2,
+      "name": "Expired",
+      "msg": "The session expired, or the requested lifetime is too long"
+    },
+    {
+      "code": 3,
+      "name": "WrongOffset",
+      "msg": "Chunk already applied, or a buffered chunk index or length off the session's layout"
+    },
+    {
+      "code": 4,
+      "name": "NotComplete",
+      "msg": "The proof is not complete yet"
+    },
+    {
+      "code": 5,
+      "name": "WrongStatus",
+      "msg": "The session is not in the state this instruction needs"
+    },
+    {
+      "code": 6,
+      "name": "ContextMismatch",
+      "msg": "The expected context differs from the session's"
+    },
+    {
+      "code": 7,
+      "name": "NotAuthority",
+      "msg": "Only the session's authority may do this"
+    },
+    {
+      "code": 8,
+      "name": "WrongMode",
+      "msg": "Streaming instruction on a buffered session or vice versa"
+    },
+    {
+      "code": 9,
+      "name": "BufferOverflow",
+      "msg": "Reserved (not emitted)"
+    },
+    {
+      "code": 10,
+      "name": "ChainMismatch",
+      "msg": "Not the chunk the session committed to"
+    },
+    {
+      "code": 11,
+      "name": "AlreadyWritten",
+      "msg": "This buffered chunk was written before"
+    }
+  ]
+}

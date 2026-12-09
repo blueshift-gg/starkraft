@@ -1,0 +1,8 @@
+/target
+/deploy
+/.claude
+
+# Local secrets (devnet RPC URL with API key)
+.env
+.env.*
+

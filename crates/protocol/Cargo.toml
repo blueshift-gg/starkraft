@@ -1,0 +1,24 @@
+[package]
+name = "stark-protocol"
+description = "Protocol constants, statement encoding, SHA-256 hashing and transcript shared by prover, verifier and program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+std = []
+# Test instrumentation: report every sampled challenge (and the verifier's
+# Merkle leaf digests) to a hook (`trace`). Never enabled on-chain.
+transcript-trace = []
+
+[dependencies]
+stark-field.workspace = true
+sha512-air.workspace = true
+
+[target.'cfg(target_os = "solana")'.dependencies]
+solana-define-syscall = "5.4"
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+sha2 = { workspace = true }

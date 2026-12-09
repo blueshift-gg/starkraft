@@ -1,0 +1,161 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  STARKRAFT_REQUIRE_Z3: "1"
+
+jobs:
+  heavy:
+    # The ignored tests (key-layout malicious-prover faults, ~30 CPU-minutes)
+    # need ~1.3 GB of RAM but many cores to finish quickly: set the
+    # repository variable HEAVY_RUNNER to a larger runner label if needed.
+    name: Heavy tests (key-layout malicious-prover faults)
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - name: All tests, including the ignored heavy ones
+        run: cargo test --release --locked -- --include-ignored --skip byte_identical_to_plonky3 --skip every_removal_is_detected_key
+      - name: Streaming prover byte-identical to Plonky3 (single-threaded grinding)
+        env:
+          RAYON_NUM_THREADS: "1"
+        run: cargo test --release --locked -p stark-prover --test stream byte_identical_to_plonky3 -- --ignored --exact
+
+  analysis:
+    # Every key-layout constraint removed in turn, each checked by all five
+    # circuit analyses (one Z3 lane query per lane-relevant mutation).
+    name: Circuit analysis (every key-layout mutation)
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: sudo apt-get update && sudo apt-get install -y z3
+      - run: cargo test --release --locked -p sha512-air --lib every_removal_is_detected_key -- --ignored --nocapture
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [verifier_stream, verifier_state, program_ix]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: nightly
+      - run: cargo install cargo-fuzz --locked
+      - name: Fuzz for 30 minutes
+        working-directory: fuzz
+        run: |
+          mkdir -p corpus/${{ matrix.target }}
+          cargo +nightly fuzz run -O ${{ matrix.target }} corpus/${{ matrix.target }} -- -max_total_time=1800 -max_len=8192
+      - name: Upload crashes
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}-artifacts
+          path: fuzz/artifacts/
+
+  miri:
+    name: Miri (unsafe code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: nightly
+          components: miri, rust-src
+      - run: scripts/miri.sh
+
+  kani:
+    name: Kani (bounded model checking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Install Kani 0.67.0
+        run: cargo install --locked kani-verifier --version 0.67.0 && cargo kani setup
+      - name: All harnesses, one at a time
+        run: scripts/kani.sh
+
+  mutants:
+    # Every mutant of these crates must be caught by their tests (equivalent
+    # mutants are excluded, with reasons, in .cargo/mutants.toml); a missed
+    # mutant fails the job.
+    name: Mutation testing (${{ matrix.packages }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: ["stark-field stark-protocol starkraft-verifier-interface", "stark-verifier"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo install cargo-mutants --locked --version 27.1.0
+      - name: cargo mutants
+        run: |
+          args=""
+          for p in ${{ matrix.packages }}; do args="$args -p $p"; done
+          cargo mutants $args --jobs 3
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-${{ strategy.job-index }}
+          path: mutants.out/
+
+  wasm:
+    # WASM key and preimage proofs (single-threaded Node, several minutes
+    # each), both also verified by the native CLI; and the threaded browser
+    # build (nightly Rust, build-std), which CI does not otherwise compile.
+    name: WebAssembly proofs and threaded build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: wasm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: cargo install --locked wasm-pack --version 0.15.0
+      - run: rustup toolchain install nightly-2026-11-29 --profile minimal -c rust-src
+      - run: cargo build --release --locked -p starkraft-cli
+      - name: Build all packages (node, web, web-threads)
+        run: sdk/wasm/build.sh
+      - name: Key and preimage proofs in WASM, checked by the WASM and native verifiers
+        working-directory: sdk/wasm
+        env:
+          STARKRAFT_WASM_PROVE: all
+          STARKRAFT_CLI: ${{ github.workspace }}/target/release/starkraft
+        run: node --test test/*.test.mjs
