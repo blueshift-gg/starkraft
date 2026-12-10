@@ -246,11 +246,10 @@ mod keyed_layout {
             row[bit] ^= 1;
             let idx: usize = (0..6).map(|t| (row[ec::cols::BITS + t] as usize) << t).sum();
             let oh = |v: usize| -> [u32; 4] { core::array::from_fn(|x| (x == v) as u32) };
-            let (o0, o1, o2) = (oh(idx & 3), oh((idx >> 2) & 3), oh(idx >> 4));
+            let (o0, o1) = (oh(idx & 3), oh((idx >> 2) & 3));
             for v in 0..4 {
                 row[ec::cols::OH0 + v] = o0[v];
                 row[ec::cols::OH1 + v] = o1[v];
-                row[ec::cols::OH2 + v] = o2[v];
             }
             for v in 0..16 {
                 row[ec::cols::OH01 + v] = o0[v % 4] * o1[v / 4];
@@ -330,7 +329,7 @@ mod op_counts {
     fn print_op_counts() {
         let names = ["add/sub", "mul", "scale", "constraints"];
         let all = measure(|b| crate::keyed::eval(b));
-        let sha = measure(|b| crate::narrow6::eval_keyed(b, crate::narrow6::Keyed { tr: E, gate: E, dg: 0 }));
+        let sha = measure(|b| crate::narrow6::eval_keyed(b, crate::narrow6::Keyed { tr: E, gate: E, dg: core::array::from_fn(|_| core::array::from_fn(|_| E)) }));
         let ec = measure(|b| crate::ec::eval(b, 0, 0, 32));
         for (n, (a, (s, e))) in names.iter().zip(all.iter().zip(sha.iter().zip(ec.iter()))) {
             std::println!("{n:<12} total {a:>7}  sha {s:>7}  ec {e:>7}");

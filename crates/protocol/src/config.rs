@@ -48,7 +48,7 @@ pub struct ShapeConstants {
 
 impl StarkParams {
     /// Ed25519 key derivation (SHA-512 of the seed, then the clamped scalar
-    /// times the base point; 2048 x 499 trace). Blowup 256, 19 queries, one
+    /// times the base point; 2048 x 463 trace). Blowup 256, 19 queries, one
     /// arity-32 FRI layer, final polynomial of length 128, 28-bit batch,
     /// 18-bit commit-phase and 29-bit query grinding: 100 bits of *proven*
     /// (list-decoding regime, Johnson bound) round-by-round soundness, both

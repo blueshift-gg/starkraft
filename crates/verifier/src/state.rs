@@ -330,7 +330,7 @@ pub struct Session {
 
 /// Magic tag identifying an initialized state.
 /// Changes with the layout, so states written under another layout are rejected.
-pub const STATE_MAGIC: [u8; 8] = *b"SRKSTAT2";
+pub const STATE_MAGIC: [u8; 8] = *b"SRKSTAT3";
 
 impl VerifierState {
     pub const SIZE: usize = core::mem::size_of::<VerifierState>();
@@ -375,6 +375,6 @@ mod tests {
         assert!(any(&|c| c.shape.log_lde_height == MAX_TREE_DEPTH && c.num_layers() == MAX_LAYERS));
         assert!(any(&|c| c.max_log_arity() == MAX_LOG_ARITY && c.shape.num_periodic == MAX_PERIODIC));
         assert!(any(&|c| c.ood_item_bytes() > OOD_HEAD_BYTES), "the item buffer holds a tail");
-        assert_eq!((MAX_WIDTH, MAX_QUERIES, MAX_LAYERS, MAX_TREE_DEPTH, MAX_LOG_ARITY), (499, 19, 1, 20, 5));
+        assert_eq!((MAX_WIDTH, MAX_QUERIES, MAX_LAYERS, MAX_TREE_DEPTH, MAX_LOG_ARITY), (463, 19, 1, 20, 5));
     }
 }

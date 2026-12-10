@@ -2,8 +2,8 @@
 //! public key is the public `(x, y)`.
 //!
 //! Rows `0..512` are the six-row SHA-512 layout of [`crate::narrow6`] over the
-//! seed, with the digest kept private: the final row (480) writes digest
-//! words 0..4 into private limbs, decomposes them into bits and loads the
+//! seed, with the digest kept private: the final row (480) holds digest
+//! words 0..4 as bits (the SHA rows' final limbs are their packings) and loads the
 //! clamped scalar into the comb lanes, which are carried down to row 512.
 //! Rows `512..2048` are the scalar multiplication of [`crate::ec`].
 //!
@@ -12,7 +12,7 @@
 
 use crate::builder::{BuilderExt, ConstraintBuilder};
 use crate::ec;
-use crate::narrow6::{self, LIMB_BITS, LIMB_OFF, LIMBS};
+use crate::narrow6::{self, LIMB_BITS, LIMB_OFF};
 
 pub const HEIGHT: usize = 2048;
 pub const WIDTH: usize = ec::cols::WIDTH;
@@ -68,24 +68,26 @@ fn scalar_bit<B: ConstraintBuilder>(b: &B, i: usize) -> B::Expr {
 
 pub fn eval<B: ConstraintBuilder>(b: &mut B) {
     use ec::cols::*;
-    let keyed = narrow6::Keyed { tr: b.periodic(periodic::SHA_TR), gate: b.periodic(periodic::SHA_ALL), dg: DG };
+    // The digest limbs the SHA rows end with are the packed digest bits.
+    let dg = core::array::from_fn(|w| {
+        core::array::from_fn(|k| {
+            let mut terms = [(0usize, 0u32); 22];
+            for (j, t) in terms[..LIMB_BITS[k]].iter_mut().enumerate() {
+                *t = (dbit(w, LIMB_OFF[k] + j), 1 << j);
+            }
+            b.lin_local(&terms[..LIMB_BITS[k]])
+        })
+    });
+    let keyed = narrow6::Keyed { tr: b.periodic(periodic::SHA_TR), gate: b.periodic(periodic::SHA_ALL), dg };
     narrow6::eval_keyed(b, keyed);
 
-    // Hand-off: digest limbs are the packed digest bits; the lanes are the
-    // clamped scalar's 21-bit chunks.
+    // Hand-off: the digest bits are bits, and the lanes are the clamped
+    // scalar's 21-bit chunks.
     let h = b.periodic(periodic::HANDOFF);
     b.assert_gated(h, |b| {
         for w in 0..4 {
             for j in 0..64 {
                 let z = b.is_bool(digest_bit(b, w, j));
-                b.assert_zero(z);
-            }
-            for k in 0..LIMBS {
-                let mut acc = b.zero();
-                for j in 0..LIMB_BITS[k] {
-                    acc = acc + b.scale(digest_bit(b, w, LIMB_OFF[k] + j), 1 << j);
-                }
-                let z = b.local(DG + LIMBS * w + k) - acc;
                 b.assert_zero(z);
             }
         }
@@ -146,7 +148,6 @@ pub mod trace {
         let row = t.row_mut(ec::HANDOFF);
         for w in 0..4 {
             let word = u64::from_be_bytes(digest[8 * w..8 * w + 8].try_into().unwrap());
-            row[ec::cols::DG + LIMBS * w..ec::cols::DG + LIMBS * (w + 1)].copy_from_slice(&narrow6::limbs3(word));
             for j in 0..64 {
                 row[ec::cols::dbit(w, j)] = (word >> j) as u32 & 1;
             }

@@ -78,20 +78,19 @@ pub(crate) fn families(layout: Layout) -> Vec<(&'static str, Vec<usize>)> {
         add("SHA: booleanity of feed-forward carries in Q/T", 6);
         add("SHA: feed-forward = public digest (row 480)", 24);
     } else {
-        add("key: feed-forward into private digest limbs (row 480)", 12);
+        add("key: feed-forward = packed digest bits (row 480)", 12);
         // `keyed::eval`.
         for _ in 0..4 {
             add("key hand-off: digest-bit booleanity", 64);
-            add("key hand-off: digest limbs = packed digest bits", 3);
         }
         add("key hand-off: lanes = clamped-scalar chunks", 2 * ec::LANES);
         add("key hand-off: lanes copied to row 512", 2 * ec::LANES);
         // `ec::eval`.
         add("EC: digit range {0..3} (every row)", ec::cols::NDIG);
         add("EC: scalar-bit booleanity", ec::LANES);
-        add("EC: one-hots OH0/OH1/OH2 from bit pairs", 12);
+        add("EC: one-hots OH0/OH1 from bit pairs", 8);
         add("EC: OH01 = OH0 · OH1", 16);
-        add("EC: OH2C = GAMMA · OH2", 12);
+        add("EC: OH2C = GAMMA · one-hot of bits 4, 5", 12);
         for _ in 0..ec::LANES {
             add("EC lanes: CUR/PEN/BITS copied within an iteration", 3);
             add("EC lanes: CUR shift at the boundary / swap", 1);
