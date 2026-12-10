@@ -107,7 +107,7 @@ BCHKS25 curve bound (SECURITY.md §2):
 
 | id | `StarkParams` | layout (trace) | blowup | queries | grinding (query / batch / commit per layer / OOD) | FRI arities | final poly | random codewords |
 |---:|---|---|---:|---:|---|---:|---:|---:|
-| 33 | `KEY_B256_Q19_P100` | KeyProof (2048 × 499) | 256 | 19 | 29 / 28 / 18 / 0 bits | 32 | 128 | 4 |
+| 33 | `KEY_B256_Q19_P100` | KeyProof (2048 × 463) | 256 | 19 | 29 / 28 / 18 / 0 bits | 32 | 128 | 4 |
 | 34 | `PREIMAGE_B1024_Q15_P100` | Narrow6 (512 × 192) | 1024 | 15 | 29 / 30 / 21 / 0 bits | 8 | 128 | 4 |
 
 Config 33: the LDE has 2^20 rows (2048-row trace, doubled for zero
@@ -215,7 +215,7 @@ relation.
 ### 3.3 Key-proof layout (config 33)
 
 `crates/sha512-air/src/keyed.rs` and `crates/sha512-air/src/ec/`: 2048
-rows, 499 columns, 1,205 constraints, maximum degree 4 (8 quotient
+rows, 463 columns, 1,157 constraints, maximum degree 4 (8 quotient
 chunks), no preprocessed commitment.
 
 | rows | content |
@@ -229,15 +229,15 @@ chunks), no preprocessed commitment.
 **SHA rows.** `narrow6::eval_keyed`: the same constraints as §3.2, except
 that transitions and the bit checks are gated by periodic columns that are
 1 on rows `0..511` / `0..512` (instead of `is_transition`), and the
-feed-forward on row 480 writes digest words 0..4 into 12 private limb
-columns (`ec::cols::DG..DG+12`, three 22/21/21-bit limbs per word, carries
-boolean by group 1) instead of comparing against public values. Words 4..7
+feed-forward on row 480 compares digest words 0..4 (three 22/21/21-bit
+limbs per word, carries boolean by group 1) with the packed digest bits of
+that row instead of with public values. Words 4..7
 (the nonce prefix) have no output constraint.
 
 **Hand-off (row 480).** Gated by a single-row periodic column:
 
-* 256 digest bits `dbit(w, j)` (columns `[192, 327)`, then `DG+12..441`,
-  then `BITS..`), each boolean, packed into the 12 digest limbs.
+* 256 digest bits `dbit(w, j)` (columns `[192, 327)`, then `[327, 409)`,
+  then `BITS..`), each boolean; the SHA feed-forward reads their packings.
 * The clamped scalar is `a = 8a'` with `a' = (h >> 3) mod 2^251 + 2^251`
   (bits `a'_i = h_{i+3}` for `i < 251`, `a'_251 = 1` as a constant;
   `h` little-endian over bytes `h[0..32]`). Lane `t ∈ 0..6` holds bits
@@ -273,12 +273,12 @@ each holds over the integers.
 | columns | content (comb rows) |
 |---|---|
 | `[0, 114) ∪ [192, 327)` | 249 base-4 digit columns (`[0, 114)` are SHA bit columns on SHA rows, so they double as digits) |
-| `[114, 192) ∪ [327, 441)` | six registers × 32 limbs |
-| `441..447` `CUR`, `447..453` `PEN` | lane halves (scalar bits not yet consumed) |
-| `453..459` `BITS` | current bit of each lane |
-| `459..463` `OH0`, `463..467` `OH1`, `467..471` `OH2` | one-hot encodings of lane bit pairs `(0,1)`, `(2,3)`, `(4,5)` |
-| `471..487` `OH01` | `OH0 ⊗ OH1` (16) |
-| `487..499` `OH2C` | `γ_c · OH2_w`, `c ∈ 0..3`, `w ∈ 0..4` (12) |
+| `[114, 192) ∪ [327, 409)` | five registers × 32 limbs |
+| `409..415` `CUR`, `415..421` `PEN` | lane halves (scalar bits not yet consumed) |
+| `421..427` `BITS` | current bit of each lane |
+| `427..431` `OH0`, `431..435` `OH1` | one-hot encodings of lane bit pairs `(0,1)`, `(2,3)` |
+| `435..451` `OH01` | `OH0 ⊗ OH1` (16) |
+| `451..463` `OH2C` | `γ_c` times the one-hot encoding `w` of lane bits `(4,5)`, `c ∈ 0..3`, `w ∈ 0..4` (12) |
 
 Multiplication `m` of an iteration uses rows `2m` (even) and `2m + 1`
 (odd). The even row holds carries 0..20 (`11k + j`, digit columns 0..231);
@@ -287,17 +287,18 @@ carries 21..31 (`128 + 11(k − 21) + j`). The multiplication constraint
 sits on the even row (gated by `μ`), reading `c` and the high carries from
 the next row.
 
-**Iteration program** (`ec::PROGRAM`, 16 multiplications on six
-registers). `a`, `b` and `d` are linear combinations of the registers with
+**Iteration program** (`ec::PROGRAM`, 16 multiplications on five
+registers; a multiplication may overwrite one of its operands, since the
+product is written on the next row). `a`, `b` and `d` are linear combinations of the registers with
 small integer coefficients given by period-32 periodic columns, plus `2x_P`
 / `2y_P` (public bytes) in `a` and the selected table coordinate in `b`:
 
-* m0–m7: doubling, `dbl-2008-hwcd` on `(X, Y, Z) = (s1, s5, s2)`, with
-  `C = (2Z)·Z`; result `(X, Y, Z, T) = (s0, s1, s2, s3)`.
+* m0–m7: doubling, `dbl-2008-hwcd` on `(X, Y, Z) = (s1, s0, s2)`, with
+  `C = (2Z)·Z`; result `(X, Y, Z, T) = (s4, s1, s2, s3)`.
 * m8–m13: mixed addition `add-2008-hwcd-3` of the table entry
   `T[d_j] = ((y−x)/2, (y+x)/2, d·x·y)`, i.e. the point with `Z = 1/2`, so
   `D = Z1` and no multiplication is spent on it; result
-  `(X, Y, Z) = (s1, s5, s2)`.
+  `(X, Y, Z) = (s1, s0, s2)`.
 * m14, m15: `c = 2(x_P Z − X)` and `c = 2(y_P Z − Y)` (`a = 2x_P`, `b = Z`,
   `d = 2X`; same for `y`); no register is written.
 
@@ -315,10 +316,10 @@ rows `[512, 2047)`, unless stated):
 
 1. Digits: `x(x−1)(x−2)(x−3) = 0` for the 249 digit columns, every row.
 2. Bits: `BITS_t` boolean; `OH0_v = Π` of the matching literals of
-   lanes 0, 1 (likewise `OH1`, `OH2`); `OH01_{v} = OH0_{v mod 4} ·
-   OH1_{⌊v/4⌋}`; `OH2C_{c,w} = γ_c · OH2_w` (ungated; `γ_c` is the periodic
-   column that is 1 on the even row of the multiplication using coordinate
-   `c`).
+   lanes 0, 1 (likewise `OH1`); `OH01_{v} = OH0_{v mod 4} ·
+   OH1_{⌊v/4⌋}`; `OH2C_{c,w} = γ_c ·` (the literals of lanes 4, 5 matching
+   `w`), degree 4 with `τ` (`γ_c` is the periodic column that is 1 on the
+   even row of the multiplication using coordinate `c`).
 3. Lanes: `CUR`, `PEN`, `BITS` copied inside an iteration (`INNER`). At an
    iteration boundary (`BOUND`, phase 31) `CUR' = 2·CUR − 2^21·BITS`
    (shift out the top bit) and `PEN' = PEN`. On the last row of the 21st
@@ -413,7 +414,7 @@ All items are multiples of 4 bytes; field elements as in §4.
 | final polynomial | 16 per coefficient (+4 query PoW witness) |
 | queries | for each **distinct** query index in increasing order: randomization leaf (row ‖ salt), Merkle siblings; trace leaf (row ‖ salt), siblings; quotient leaf (each chunk's row ‖ salt), siblings; then per FRI layer of arity `2^l`, unless the previous query shares the leaf: the `2^l − 1` sibling values (16 each) ‖ salt (16), siblings |
 
-`W` = trace width (192 for config 34, 499 for config 33), `R` = 4
+`W` = trace width (192 for config 34, 463 for config 33), `R` = 4
 random codewords, `D` = 4, `C` = 8 quotient chunks.
 Merkle siblings appear exactly where the verifier's multiproof needs them
 (§7). There are no length prefixes: every size follows from the
@@ -544,7 +545,7 @@ any out-of-range value, so resuming from arbitrary bytes cannot panic
 (`fuzz/`, target `verifier_state`); both views consist of integers only, so
 every bit pattern is a valid value of either. The fixed bounds (`MAX_WIDTH`,
 `MAX_QUERIES`, tree depth, arity, ...) are the maxima over the supported
-configurations, computed at compile time. Sizes: `VerifierState` 16,868 bytes,
+configurations, computed at compile time. Sizes: `VerifierState` 15,652 bytes,
 `ItemBuffer` 2,056 bytes (one layout for both configurations).
 
 The AIR check is split from the transcript: the `zeta`-only values are
@@ -566,7 +567,7 @@ session account (program-owned, SESSION_LEN bytes [+ proof buffer + chunk table]
                   config_id u32, receipt [32], buf_len u32 (proof length,
                   buffered), chunk_len u32 (buffered), chain [32] (streaming) }
                                                                         (128 bytes)
-  VerifierState  magic "SRKSTAT2", statement, transcript, challenges,
+  VerifierState  magic "SRKSTAT3", statement, transcript, challenges,
                  cursors, tree roots/depths/stack pointers     (596 bytes)
                  work area: OodArea | QueryArea (§9)        (16,272 bytes)
   ItemBuffer     len u32, data (largest item, 2,052 bytes;
@@ -575,8 +576,8 @@ session account (program-owned, SESSION_LEN bytes [+ proof buffer + chunk table]
   chunk table    ⌈buf_len / chunk_len⌉ × 32 bytes            (buffered only)
 ```
 
-`SESSION_LEN` = 19,052 bytes (rent `(19,052 + 128) × 6,960` lamports ≈
-0.1335 SOL, refunded on `Close`). The state magic changes with the layout,
+`SESSION_LEN` = 17,836 bytes (rent `(17,836 + 128) × 6,960` lamports ≈
+0.1250 SOL, refunded on `Close`). The state magic changes with the layout,
 so a state of another layout is rejected (`BadState`).
 
 | tag | instruction | data | accounts |

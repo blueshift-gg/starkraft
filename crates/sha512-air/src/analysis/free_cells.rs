@@ -356,12 +356,11 @@ pub(crate) fn allowed(layout: crate::Layout, row: usize, col: usize) -> Option<&
                 return Some("scalar-multiplication columns in the SHA rows");
             }
         }
-        if row == ec::HANDOFF && (cols::dbit(3, 63) + 1..cols::OH2C).contains(&col) {
-            // Past the last digest bit on the hand-off row (`OH2C` is
-            // pinned to 0 there by its own constraint).
+        if row == ec::HANDOFF && (cols::dbit(3, 63) + 1..cols::WIDTH).contains(&col) {
+            // Past the last digest bit on the hand-off row.
             return Some("columns past the digest bits on the hand-off row");
         }
-        if row == keyed_last() && (cols::OH0..cols::OH2C).contains(&col) {
+        if row == keyed_last() && (cols::OH0..cols::WIDTH).contains(&col) {
             // One-hot columns are gated by `TAU`, which is 0 on the last
             // trace row (no multiplication reads them there).
             return Some("one-hots on the last row");

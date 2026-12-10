@@ -27,7 +27,7 @@ a key proof, never by an Ed25519 signature.
 1. `prove-key` runs SHA-512 over the seed, clamps the digest per RFC 8032 and
    computes `A = a·B` inside a STARK (Plonky3, BabyBear, hiding FRI), checking
    `A` against the public key. ~5–15 s and ~0.8 GB.
-2. The proof (~109 KB) is submitted to the **verifier program** in ~30 v1
+2. The proof (~105 KB) is submitted to the **verifier program** in ~29 v1
    transactions, each under ~820k CU. The first transaction creates a session
    account and commits to the proof's chunks (streaming: a hash chain;
    buffered: a table of chunk hashes); every later transaction is permissionless and accepts only the
@@ -173,7 +173,7 @@ All on-chain commands take `--rpc` (`localnet`, `devnet`, `testnet`,
 ```sh
 starkraft prove-key --keypair id.json --output key.bin [--context <hex>]
 starkraft verify --pubkey <base58> --proof key.bin            # local check
-starkraft submit --proof key.bin                              # creates a session, ~30 txs
+starkraft submit --proof key.bin                              # creates a session, ~29 txs
 starkraft status --session <SESSION>
 ```
 
@@ -224,8 +224,8 @@ contains the signing key. Use `prove-key`.
 | | streaming (default) | `--buffered` |
 |---|---|---|
 | session account | ~19 KB, rent ~0.13 SOL | ~19 KB + proof + 32 B per chunk, rent ~0.90 SOL |
-| transactions (key proof) | ~30, in order | ~34: create, ~29 `Write`s in any order, four `VerifyBuffered` |
-| fees | ~30 signatures | ~34 signatures |
+| transactions (key proof) | ~29, in order | ~32: create, ~28 `Write`s in any order, four `VerifyBuffered` |
+| fees | ~29 signatures | ~32 signatures |
 
 A streaming session verifies each chunk as it lands, so its transactions
 must land one after another. A buffered session commits to the hash of
@@ -245,7 +245,7 @@ it expires**: after expiry anyone may close it.
 
 | config | statement | proof | transactions (v1, streaming) | proving | proven / conjectured security |
 |---:|---|---:|---:|---:|---:|
-| 33 | Ed25519 key | ~109 KB | ~30 | ~5–15 s, 0.8 GB | **100** / 107 bits |
+| 33 | Ed25519 key | ~105 KB | ~29 | ~5–15 s, 0.8 GB | **100** / 107 bits |
 | 34 | SHA-512 digest | ~58 KB | ~16 | ~7–15 s, 0.15 GB | **101** / 109 bits |
 
 Config 33: blowup 256, 19 queries, one arity-32 FRI fold; grinding 28 bits

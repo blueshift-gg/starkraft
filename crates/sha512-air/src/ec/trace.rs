@@ -238,7 +238,6 @@ pub fn fill(trace: &mut Trace, digest: &[u8; 64], xp: &[u8; NL], yp: &[u8; NL]) 
             for v in 0..4 {
                 row[OH0 + v] = o0[v];
                 row[OH1 + v] = o1[v];
-                row[OH2 + v] = o2[v];
             }
             for v in 0..16 {
                 row[OH01 + v] = o0[v % 4] * o1[v / 4];

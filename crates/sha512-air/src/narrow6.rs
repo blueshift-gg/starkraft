@@ -175,8 +175,9 @@ pub struct Keyed<E> {
     pub tr: E,
     /// 1 on the SHA rows (`0..512`).
     pub gate: E,
-    /// First column of the 12 private digest limbs (final row).
-    pub dg: usize,
+    /// The private digest limbs of words 0..4 on the final row (linear in
+    /// that row's cells).
+    pub dg: [[E; LIMBS]; 4],
 }
 
 pub fn eval<B: ConstraintBuilder>(b: &mut B) {
@@ -348,7 +349,7 @@ fn eval_impl<B: ConstraintBuilder>(b: &mut B, keyed: Option<Keyed<B::Expr>>) {
             for kk in 0..LIMBS {
                 let cin = if kk == 0 { b.zero() } else { b.local(ff(w, kk - 1)) };
                 let lhs = b.add_const(b.local(st(w, kk)) + cin, iv[w][kk]);
-                let rhs = b.local(k.dg + LIMBS * w + kk) + b.scale(b.local(ff(w, kk)), 1 << LIMB_BITS[kk]);
+                let rhs = k.dg[w][kk].clone() + b.scale(b.local(ff(w, kk)), 1 << LIMB_BITS[kk]);
                 let z = fin.clone() * (lhs - rhs);
                 b.assert_zero(z);
             }

@@ -27,12 +27,13 @@
 //! (the clamp), computed as a six-lane comb over the constant bases
 //! `2^(42 t) · 8B`: 42 iterations of `acc ← 2 acc + T[d_j]` where
 //! `d_j = Σ_t a'_{42 t + j} 2^t` and `T` is the 64-entry table in
-//! [`comb_table`]. One iteration is 16 multiplications on six registers
+//! [`comb_table`]. One iteration is 16 multiplications on five registers
 //! (extended twisted Edwards coordinates; doubling `dbl-2008-hwcd`, mixed
 //! addition `add-2008-hwcd-3` with the table point at `Z = 1/2`), the last two
 //! of which compute `2(x_P Z − X)` and `2(y_P Z − Y)`; after the final
 //! iteration both must be zero, binding the accumulator to the public key
-//! `(x_P, y_P)`.
+//! `(x_P, y_P)`. A multiplication may overwrite one of its own operands (the
+//! product is written on the next row), so five registers suffice.
 //!
 //! **Rows.** Multiplication `m` of an iteration occupies rows `2m` (even:
 //! carries 0..21) and `2m + 1` (odd: `c` digits and carries 21..32), so an
@@ -46,7 +47,7 @@ use crate::builder::{BuilderExt, ConstraintBuilder};
 /// Limbs per field element.
 pub const NL: usize = 32;
 /// Registers.
-pub const SLOTS: usize = 6;
+pub const SLOTS: usize = 5;
 pub const C_DIGITS: usize = 4;
 pub const CARRY_DIGITS: usize = 11;
 pub const CARRY_OFF: u32 = 1 << 21;
@@ -63,7 +64,7 @@ pub const START: usize = 512;
 pub const HANDOFF: usize = 480;
 
 /// One multiplication `c = a · b − d` of the iteration program. Coefficients
-/// apply to the six registers; `b_sel` adds the selected table coordinate.
+/// apply to the five registers; `b_sel` adds the selected table coordinate.
 #[derive(Clone, Copy, Debug)]
 pub struct MulSpec {
     pub a: [i8; SLOTS],
@@ -86,40 +87,40 @@ const fn sel(a: [i8; SLOTS], c: u8, w: u8) -> MulSpec {
     MulSpec { a, a_xp: 0, a_yp: 0, b: Z, b_sel: Some(c), d: Z, write: Some(w) }
 }
 
-// Doubling inputs: X = s1, Y = s5, Z = s2. After m0..m3:
-// s4 = (X+Y)^2, s1 = A = X^2, s5 = B = Y^2, s2 = C = 2 Z^2.
-const DE: [i8; SLOTS] = [0, -1, 0, 0, 1, -1]; // E = (X+Y)^2 - A - B   in [-510, 255]
-const DF: [i8; SLOTS] = [0, -1, -1, 0, 0, 1]; // F = B - A - C         in [-510, 255]
-const DG: [i8; SLOTS] = [0, -1, 0, 0, 0, 1]; // G = B - A             in [-255, 255]
-const DH: [i8; SLOTS] = [0, -1, 0, 0, 0, -1]; // H = -A - B           in [-510, 0]
-// Addition inputs: X = s0, Y = s1, Z = s2, T = s3. After m8..m10:
-// s4 = A, s0 = B, s3 = C (and D = Z since the table point has Z = 1/2).
-const AE: [i8; SLOTS] = [1, 0, 0, 0, -1, 0]; // E = B - A   in [-255, 255]
-const AH: [i8; SLOTS] = [1, 0, 0, 0, 1, 0]; // H = B + A   in [0, 510]
-const AF: [i8; SLOTS] = [0, 0, 1, -1, 0, 0]; // F = Z - C   in [-255, 255]
-const AG: [i8; SLOTS] = [0, 0, 1, 1, 0, 0]; // G = Z + C   in [0, 510]
+// Doubling inputs: X = s1, Y = s0, Z = s2. After m0..m3:
+// s3 = (X+Y)^2, s1 = A = X^2, s0 = B = Y^2, s2 = C = 2 Z^2.
+const DE: [i8; SLOTS] = [-1, -1, 0, 1, 0]; // E = (X+Y)^2 - A - B   in [-510, 255]
+const DF: [i8; SLOTS] = [1, -1, -1, 0, 0]; // F = B - A - C         in [-510, 255]
+const DG: [i8; SLOTS] = [1, -1, 0, 0, 0]; // G = B - A             in [-255, 255]
+const DH: [i8; SLOTS] = [-1, -1, 0, 0, 0]; // H = -A - B           in [-510, 0]
+// Addition inputs: X = s4, Y = s1, Z = s2, T = s3. After m8..m10:
+// s3 = C, s0 = A, s4 = B (and D = Z since the table point has Z = 1/2).
+const AE: [i8; SLOTS] = [-1, 0, 0, 0, 1]; // E = B - A   in [-255, 255]
+const AH: [i8; SLOTS] = [1, 0, 0, 0, 1]; // H = B + A   in [0, 510]
+const AF: [i8; SLOTS] = [0, 0, 1, -1, 0]; // F = Z - C   in [-255, 255]
+const AG: [i8; SLOTS] = [0, 0, 1, 1, 0]; // G = Z + C   in [0, 510]
 
 /// The iteration program (largest product of input limbs: `510²`).
 pub const PROGRAM: [MulSpec; MULS] = [
-    // Doubling (X = s1, Y = s5, Z = s2) -> X = s0, Y = s1, Z = s2, T = s3.
-    m([0, 1, 0, 0, 0, 1], [0, 1, 0, 0, 0, 1], 4),
-    m([0, 1, 0, 0, 0, 0], [0, 1, 0, 0, 0, 0], 1),
-    m([0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1], 5),
-    m([0, 0, 2, 0, 0, 0], [0, 0, 1, 0, 0, 0], 2),
-    m(DE, DF, 0),
+    // Doubling (X = s1, Y = s0, Z = s2) -> X = s4, Y = s1, Z = s2, T = s3.
+    m([1, 1, 0, 0, 0], [1, 1, 0, 0, 0], 3),
+    m([0, 1, 0, 0, 0], [0, 1, 0, 0, 0], 1),
+    m([1, 0, 0, 0, 0], [1, 0, 0, 0, 0], 0),
+    m([0, 0, 2, 0, 0], [0, 0, 1, 0, 0], 2),
+    m(DE, DF, 4),
     m(DE, DH, 3),
     m(DF, DG, 2),
     m(DG, DH, 1),
-    // Addition of the table point -> X = s1, Y = s5, Z = s2.
-    sel([-1, 1, 0, 0, 0, 0], 0, 4),
-    sel([1, 1, 0, 0, 0, 0], 1, 0),
-    sel([0, 0, 0, 1, 0, 0], 2, 3),
+    // Addition of the table point -> X = s1, Y = s0, Z = s2.
+    sel([0, 0, 0, 1, 0], 2, 3),
+    sel([0, 1, 0, 0, -1], 0, 0),
+    sel([0, 1, 0, 0, 1], 1, 4),
     m(AE, AF, 1),
-    m(AG, AH, 5),
+    m(AG, AH, 0),
     m(AF, AG, 2),
     // Public-key checks: 2 x_P Z - 2 X and 2 y_P Z - 2 Y.
-    MulSpec { a: Z, a_xp: 2, a_yp: 0, b: [0, 0, 1, 0, 0, 0], b_sel: None, d: [0, 2, 0, 0, 0, 0], write: None },
-    MulSpec { a: Z, a_xp: 0, a_yp: 2, b: [0, 0, 1, 0, 0, 0], b_sel: None, d: [0, 0, 0, 0, 0, 2], write: None },
+    MulSpec { a: Z, a_xp: 2, a_yp: 0, b: [0, 0, 1, 0, 0], b_sel: None, d: [0, 2, 0, 0, 0], write: None },
+    MulSpec { a: Z, a_xp: 0, a_yp: 2, b: [0, 0, 1, 0, 0], b_sel: None, d: [2, 0, 0, 0, 0], write: None },
 ];
 
 const fn max_abs(coef: &[i8; SLOTS], public: i8, table: bool) -> i64 {
@@ -157,7 +158,7 @@ const _: () = assert!(CARRY_OFF as i64 == 1 << (2 * CARRY_DIGITS - 1), "carry di
 
 /// Accumulator registers at the start of an iteration.
 pub const REG_X: usize = 1;
-pub const REG_Y: usize = 5;
+pub const REG_Y: usize = 0;
 pub const REG_Z: usize = 2;
 
 /// Column layout. The SHA-512 rows use columns `0..192`; of these, `0..114`
@@ -169,14 +170,13 @@ pub mod cols {
     pub const NDIG: usize = 249;
     pub const DIG_HI: usize = SHA_WIDTH;
     pub const SLOT_HI: usize = DIG_HI + (NDIG - SHA_BITS);
-    /// Register limbs: `[114, 192) ∪ [327, 441)`.
+    /// Register limbs: `[114, 192) ∪ [327, 409)`.
     pub const CUR: usize = SLOT_HI + (32 * super::SLOTS - (SHA_WIDTH - SHA_BITS));
     pub const PEN: usize = CUR + super::LANES;
     pub const BITS: usize = PEN + super::LANES;
     pub const OH0: usize = BITS + super::LANES;
     pub const OH1: usize = OH0 + 4;
-    pub const OH2: usize = OH1 + 4;
-    pub const OH01: usize = OH2 + 4;
+    pub const OH01: usize = OH1 + 4;
     pub const OH2C: usize = OH01 + 16;
     pub const WIDTH: usize = OH2C + 12;
 
@@ -200,21 +200,23 @@ pub mod cols {
         digit(128 + 11 * (k - 21) + j)
     }
 
-    /// Hand-off row only: digest limbs of words 0..4 (three per word).
-    pub const DG: usize = SLOT_HI;
-    /// Hand-off row only: bit `j` (0..64) of digest word `w` (0..4).
+    /// Hand-off row only: bit `j` (0..64) of digest word `w` (0..4), in
+    /// columns no constraint reads on that row (digit columns, whose range
+    /// check bits pass, then registers, scalar bits and one-hot columns,
+    /// whose constraints are confined to the scalar-multiplication rows).
     pub const fn dbit(w: usize, j: usize) -> usize {
         let i = 64 * w + j;
         let n0 = SLOT_HI - DIG_HI; // 135 digit columns
-        let n1 = CUR - (DG + 12); // 102 register columns after DG
+        let n1 = CUR - SLOT_HI; // 82 register columns
         if i < n0 {
             DIG_HI + i
         } else if i < n0 + n1 {
-            DG + 12 + (i - n0)
+            SLOT_HI + (i - n0)
         } else {
             BITS + (i - n0 - n1)
         }
     }
+    const _: () = assert!(dbit(3, 63) < WIDTH, "digest bits do not fit the hand-off row");
 }
 
 /// Periodic column indices relative to the scalar-multiplication base.
@@ -401,11 +403,14 @@ pub fn eval<B: ConstraintBuilder>(b: &mut B, pb: usize, pub_xp: usize, pub_yp: u
         let z = tau.clone() * b.is_bool(bit(b, t));
         b.assert_zero(z);
     }
-    for (base, t0) in [(OH0, 0usize), (OH1, 2), (OH2, 4)] {
+    let pair = |b: &B, v: usize, t0: usize| -> B::Expr {
+        let f0 = if v & 1 == 1 { bit(b, t0) } else { b.one() - bit(b, t0) };
+        let f1 = if v & 2 == 2 { bit(b, t0 + 1) } else { b.one() - bit(b, t0 + 1) };
+        f0 * f1
+    };
+    for (base, t0) in [(OH0, 0usize), (OH1, 2)] {
         for v in 0..4 {
-            let f0 = if v & 1 == 1 { bit(b, t0) } else { b.one() - bit(b, t0) };
-            let f1 = if v & 2 == 2 { bit(b, t0 + 1) } else { b.one() - bit(b, t0 + 1) };
-            let z = tau.clone() * (b.local(base + v) - f0 * f1);
+            let z = tau.clone() * (b.local(base + v) - pair(b, v, t0));
             b.assert_zero(z);
         }
     }
@@ -413,9 +418,11 @@ pub fn eval<B: ConstraintBuilder>(b: &mut B, pb: usize, pub_xp: usize, pub_yp: u
         let z = tau.clone() * (b.local(OH01 + v) - b.local(OH0 + v % 4) * b.local(OH1 + v / 4));
         b.assert_zero(z);
     }
+    // The high two bits' one-hot, times the coordinate selector (degree 4
+    // with `tau`, which frees these columns on the hand-off row).
     for c in 0..3 {
         for w in 0..4 {
-            let z = b.local(OH2C + 4 * c + w) - per(b, periodic::GAMMA + c) * b.local(OH2 + w);
+            let z = tau.clone() * (b.local(OH2C + 4 * c + w) - per(b, periodic::GAMMA + c) * pair(b, w, 4));
             b.assert_zero(z);
         }
     }

@@ -7,7 +7,7 @@ validator (Agave 4.4.1). Host timings are on the development machine (Apple
 silicon, release build). Proof sizes vary by about ±1 KB between proofs
 (distinct query positions share different numbers of Merkle siblings).
 
-Configurations (`SPEC.md` §2.1): config 33 (key proofs, 499 columns × 2048
+Configurations (`SPEC.md` §2.1): config 33 (key proofs, 463 columns × 2048
 rows; blowup 256, 19 queries, arity 32, grinding 28-bit batch / 18-bit
 folding / 29-bit query) and config 34 (preimage proofs, 192 columns × 512
 rows; blowup 1024, 15 queries, arity 8, 30 / 21 / 29 bits), both with one
@@ -32,16 +32,16 @@ cargo test --release -p stark-prover --test security -- --nocapture             
 
 | | config 33 (key) | config 34 (preimage) |
 |---|---:|---:|
-| proof | 107.5–110.2 KB | 57.1–58.8 KB |
+| proof | 103.7–106.0 KB | 57.1–58.8 KB |
 | prove (streaming prover, incl. the upstream Plonky3 check) | ~5–14 s, 0.7–0.85 GB peak | ~7–14 s, ~0.14 GB |
 | host verification (native verifier) | ~0.9 ms | ~0.65 ms |
-| transactions, streaming, v1 (incl. session creation) | ~30 | ~16 |
-| transactions, buffered, v1 | ~34 (four `VerifyBuffered`) | ~18 (two) |
-| transactions, streaming, legacy 1,232 B | ~114 | ~62 |
-| total verification CU | ~2.63M | ~1.29M |
-| max CU per transaction, streaming | ~822k | ~256k |
-| max CU per transaction, buffered | ~821k | ~757k |
-| session rent, streaming / buffered (refundable) | 0.134 / ~0.90 SOL | 0.134 / ~0.54 SOL |
+| transactions, streaming, v1 (incl. session creation) | ~29 | ~16 |
+| transactions, buffered, v1 | ~32 (four `VerifyBuffered`) | ~18 (two) |
+| transactions, streaming, legacy 1,232 B | ~109 | ~62 |
+| total verification CU | ~2.57M | ~1.29M |
+| max CU per transaction, streaming | ~792k | ~256k |
+| max CU per transaction, buffered | ~797k | ~757k |
+| session rent, streaming / buffered (refundable) | 0.125 / ~0.87 SOL | 0.125 / ~0.53 SOL |
 | `Initialize` / `Finalize` | ~6.5k / ~0.4k CU | ~0.8k / ~0.4k CU |
 | registry `Register` | ~5.7k CU | — |
 
@@ -74,28 +74,28 @@ the ranges above were measured on a machine under heavy concurrent load.
 
 | metric | value |
 |---|---|
-| Persistent verifier state (`VerifierState`) | 16,868 bytes |
+| Persistent verifier state (`VerifierState`) | 15,652 bytes |
 | Temporary item buffer | 2,056 bytes |
-| Session account (header + state + buffer) | 19,052 bytes (buffered sessions: + proof length + 32 bytes per chunk; rent `(bytes + 128) × 6,960` lamports, 0.1335 SOL, refunded on `Close`) |
+| Session account (header + state + buffer) | 17,836 bytes (buffered sessions: + proof length + 32 bytes per chunk; rent `(bytes + 128) × 6,960` lamports, 0.1250 SOL, refunded on `Close`) |
 | Peak heap usage | 0 (no allocation in the verifier or program) |
 
-The fixed-size bounds (`MAX_WIDTH` 499, `MAX_QUERIES` 19, tree depth 20,
+The fixed-size bounds (`MAX_WIDTH` 463, `MAX_QUERIES` 19, tree depth 20,
 one FRI layer of arity up to 32, ...) are the maxima over the supported
 configurations, computed at compile time (`state::max_over_configs!`).
 The state's 596 fixed bytes (statement, transcript, challenges, cursors,
-tree roots) are followed by a 16,272-byte work area with two
+tree roots) are followed by a 15,056-byte work area with two
 phase-dependent views (`SPEC.md` §9):
 
 | storage | live in phases | bytes |
 |---|---|---:|
-| out-of-domain head (scratch of the ζ tables at `Roots`) | `Roots`, `Ood` | 15,200 |
-| ζ tables (selectors, 56 periodic values, quotient weights) | `Roots` … `Ood` | 1,072 |
+| out-of-domain head (scratch of the ζ tables at `Roots`) | `Roots`, `Ood` | 14,048 |
+| ζ tables (selectors, 52 periodic values, quotient weights) | `Roots` … `Ood` | 1,008 |
 | out-of-domain tail (in the item buffer) | `Ood` … `OodPost` | up to 2,052 |
-| batching powers (in place over the head) | `OodPost` … `Done` | 9,200 |
+| batching powers (in place over the head) | `OodPost` … `Done` | 8,624 |
 | final polynomial, query indices, last FRI row, Merkle stacks | `FinalPoly` … `Done` | 5,836 |
 | partial item (item buffer) | all but `Ood` | up to 2,052 |
 
-The out-of-domain block (17,252 bytes for key proofs: claimed values and
+The out-of-domain block (16,100 bytes for key proofs: claimed values and
 the batch PoW witness), which must be held whole for the transcript and the
 constraint check, plus the ζ tables bound the size. Overlapping the views
 costs ~13k CU per key proof (~9k for one more field inversion in the ζ-table
@@ -114,8 +114,8 @@ What was evaluated and not built:
 * **Storing the final polynomial's values at the query points** instead of
   its 128 coefficients (−1.7 KB of `QueryArea`): the query-phase view is
   already 1.2 KB smaller than the out-of-domain view, so no saving.
-* **Computing the ζ tables in the constraint-folding transaction** (−1,072
-  bytes): that transaction would grow from ~822k to ~1.2M CU.
+* **Computing the ζ tables in the constraint-folding transaction** (−1,008
+  bytes): that transaction would grow from ~792k to ~1.2M CU.
 * **Moving the item buffer into the work area** (−2 KB): items are processed
   while the state is mutably borrowed, so this needs a copy of up to 2 KB
   on the 4 KB sBPF stack frame or a restructuring of every step function;
@@ -130,18 +130,18 @@ categories sum to slightly less than the unprofiled total).
 
 | category | config 33 | config 34 |
 |---|---:|---:|
-| instruction/account overhead | 111,926 | 60,196 |
-| Fiat–Shamir (incl. hashing the out-of-domain block, grinding checks) | 422,193 | 277,614 |
-| Merkle leaf hashing | 36,746 | 16,920 |
-| Merkle internal-node hashing | 259,970 | 219,833 |
-| AIR at ζ: selectors, periodic columns, quotient weights | 386,532 | 249,117 |
-| AIR at ζ: constraint folding | 766,130 | 215,432 |
-| PCS opening checks (row dot products, OOD sums, batching powers) | 517,456 | 242,755 |
-| FRI folding + final polynomial | 157,991 | 30,442 |
+| instruction/account overhead | 108,123 | 60,196 |
+| Fiat–Shamir (incl. hashing the out-of-domain block, grinding checks) | 418,532 | 277,614 |
+| Merkle leaf hashing | 35,378 | 16,920 |
+| Merkle internal-node hashing | 260,788 | 219,833 |
+| AIR at ζ: selectors, periodic columns, quotient weights | 383,625 | 249,117 |
+| AIR at ζ: constraint folding | 740,794 | 215,432 |
+| PCS opening checks (row dot products, OOD sums, batching powers) | 490,895 | 242,755 |
+| FRI folding + final polynomial | 158,312 | 30,442 |
 | FRI row decoding | 97,831 | 19,635 |
-| field decoding / canonical checks, lookahead, input copying | 53,781 | 26,474 |
+| field decoding / canonical checks, lookahead, input copying | 50,893 | 26,474 |
 
-For key proofs the constraint folding (1,205 constraints, the Ed25519
+For key proofs the constraint folding (1,157 constraints, the Ed25519
 scalar multiplication's 32 limb equations through an `O(n)` folded
 convolution) dominates; the periodic columns are evaluated from the AIR's
 own description rather than from 2048-coefficient tables. For preimage
@@ -150,23 +150,27 @@ constraint folding cost about the same.
 
 ## 4. Proof composition
 
-`starkraft inspect` on a key proof (109,352 bytes) and a preimage proof
+`starkraft inspect` on a key proof (104,440 bytes) and a preimage proof
 (57,124 bytes):
 
 | component | config 33 | config 34 |
 |---|---:|---:|
 | header + commitments (4 roots + grinding witnesses) | 140 | 140 |
-| out-of-domain openings (+ batch PoW witness) | 17,252 | 7,428 |
+| out-of-domain openings (+ batch PoW witness) | 16,100 | 7,428 |
 | final polynomial (128 coefficients + PoW witness) | 2,052 | 2,052 |
-| query leaves: trace | 38,532 | 12,000 |
+| query leaves: trace | 35,796 | 12,000 |
 | query leaves: quotient chunks | 7,296 | 5,760 |
 | query leaves: randomization polynomial | 912 | 720 |
-| Merkle siblings: trace, quotient and randomization trees | 27,360 | 21,408 |
-| Merkle siblings: FRI tree | 6,080 | 5,696 |
+| Merkle siblings: trace, quotient and randomization trees | 26,592 | 21,408 |
+| Merkle siblings: FRI tree | 5,824 | 5,696 |
 | FRI rows (sibling values + salt) | 9,728 | 1,920 |
 
-At 499 columns the trace dominates key proofs: each column costs ~108 bytes
-(19 queries × 4 B of leaves + 2 opening points × 16 B), ~54 KB in total.
+At 463 columns the trace dominates key proofs: each column costs ~108 bytes
+(19 queries × 4 B of leaves + 2 opening points × 16 B), ~50 KB in total.
+Two choices keep it narrow: the scalar multiplication runs in five
+registers (a multiplication may overwrite one of its operands), and the
+digest limbs the SHA rows end with are read as packings of the hand-off
+row's digest bits rather than stored, which frees that row for the bits.
 Every field element is canonical Montgomery form on the wire, so leaves are
 hashed directly from instruction data.
 

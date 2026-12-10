@@ -46,7 +46,7 @@ with 123 bits (rounded down), so every field-limited term is understated by
 
 | config | **proven LDR** | proven UDR | conjectured¹ | legacy² |
 |---|---:|---:|---:|---:|
-| 33: key proof (2048 × 499, 1,205 constraints, degree 4) | **100** | 47 | 107 | 107 |
+| 33: key proof (2048 × 463, 1,157 constraints, degree 4) | **100** | 47 | 107 | 107 |
 | 34: preimage (512 × 192, six-row narrow layout) | **101** | 43 | 109 | 109 |
 
 Both: one FRI folding layer, final polynomial of length 128, 29-bit query
@@ -70,7 +70,7 @@ Every term (bits; Plonky3 picks the multiplicity `m = 3` for config 33 and
 | AIR composition (constraint folding over the list) | 107.0 | 107.4 |
 | DEEP-ALI (out-of-domain point) | 102.0 | 102.4 |
 | FRI (commit phase and queries with 29-bit grinding) | 100.8 | 101.9 |
-| PCS batching (28- / 30-bit grinding) | 106.1 | 105.4 |
+| PCS batching (28- / 30-bit grinding) | 106.2 | 105.4 |
 | Merkle commitments (SHA-256 collisions) | 128 | 128 |
 
 `crates/prover/tests/security.rs` asserts ≥ 100 proven bits for every
@@ -95,9 +95,9 @@ at `m = 3` (bits, `log2 |EF|` rounded down to 123):
 
 | round (BCHKS25, `m = 3`) | config 33 | config 34 |
 |---|---:|---:|
-| ALI (constraint folding) | 106.96 | 108.10 |
+| ALI (constraint folding) | 107.02 | 108.10 |
 | DEEP (out-of-domain point) | 102.87 | 103.87 |
-| PCS batching | **100.47** | 100.69 |
+| PCS batching | **100.57** | 100.69 |
 | FRI fold | 100.58 | 100.72 |
 | queries | 100.78 | **100.67** |
 | Merkle (SHA-256 collisions) | 128 | 128 |
@@ -122,7 +122,7 @@ independently reviewed here).
   not implemented.
 * **The cost of proven security** is the query count: 19 / 15 queries,
   where a configuration targeting only conjectured soundness would need
-  about 7, and key proofs of ~109 KB instead of ~54 KB.
+  about 7, and key proofs of ~105 KB instead of ~52 KB.
 * Grinding costs the prover `2^bits` SHA-256 evaluations and the verifier
   one hash. Witnesses are field elements (< 2^31), so a `b`-bit search
   fails with probability `exp(−p/2^b)`: ~5.5·10^-4 at 28 bits, ~2.4 % at 29,
@@ -199,7 +199,7 @@ purpose-built constraint builders, and run with `cargo test -p sha512-air`:
   ring slots before the first message word, rows after the digest or the
   last iteration, registers before their first write and the context limbs.
 * **Mutation self-test** (`mutations`): the analyses catch a weakened
-  circuit. Each of the 273 (preimage) and 1,205 (key) constraints is
+  circuit. Each of the 273 (preimage) and 1,157 (key) constraints is
   removed in turn, and each row-type selector that gates (rather than
   multiplexes) constraints is switched off on one representative row; at
   least one analysis must detect every mutation. All are detected except
@@ -216,7 +216,7 @@ purpose-built constraint builders, and run with `cargo test -p sha512-air`:
 | SHA bit / carry booleanity, packing | (✓) | | | | ✓ |
 | SHA `Q`, `T`, round sums, schedule, padding, IV, feed-forward | | | | | ✓ |
 | SHA copies and shifts (state, message ring, `Q/T`) | (✓) | | | | ✓ |
-| key hand-off: digest bits and limbs | | | | (✓) | ✓ |
+| key hand-off: digest bits, packed into the feed-forward | | | | (✓) | ✓ |
 | key hand-off: lanes, copied to row 512 | (✓) | | | ✓ | ✓ |
 | EC digit range | (✓) | ✓ | | | ✓ |
 | EC scalar bits, lanes | (✓) | | | ✓ | ✓ |
@@ -518,7 +518,7 @@ a substitute for an external audit.
 * **Programs and client:** account validation, status machine, hash chain,
   `Close`, registry CPI and PDA handling, resume and transaction handling.
 * **Proven-security pass:** the parameter mapping into Plonky3's analysis
-  (batched-column count 1,078 = 2·(499+4) + 8·(4+4) + (4+4), hiding shape,
+  (batched-column count 1,006 = 2·(463+4) + 8·(4+4) + (4+4), hiding shape,
   degree bits, grinding sites), the `zeta`-table split of the AIR check
   (computed from the sampled `zeta`, never stale across transactions,
   selectors and quotient weights equal to Plonky3's), the buffered cut

@@ -15,7 +15,7 @@ export const SESSION_MAGIC: Uint8Array = utf8('SRKSESS1');
 /** `SessionHeader` size; the verifier state follows it. */
 export const SESSION_HEADER_LEN = 128;
 /** Size of a streaming session account; buffered sessions are larger. */
-export const SESSION_LEN = 19_052;
+export const SESSION_LEN = 17_836;
 /** Largest proof buffer a buffered session may carry. */
 export const MAX_PROOF_BUFFER = 256 * 1024;
 /** Most chunks (32-byte chunk-table entries) a buffered session may have. */

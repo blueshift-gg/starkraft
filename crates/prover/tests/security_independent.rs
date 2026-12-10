@@ -406,12 +406,12 @@ fn report(name: &str, p: &StarkParams, i: &Inputs, t: &Terms) {
 
 #[test]
 fn inputs_match_documented_shape() {
-    // SECURITY.md §2 / §10: config 33 has 1,205 constraints of degree 4 and
-    // 1,078 batched columns.
+    // SECURITY.md §2 / §10: config 33 has 1,157 constraints of degree 4 and
+    // 1,006 batched columns.
     let i = inputs(&StarkParams::KEY_B256_Q19_P100, 123.0, M_GS);
-    assert_eq!(i.num_constraints, 1205.0);
+    assert_eq!(i.num_constraints, 1157.0);
     assert_eq!(i.constraint_degree, 4.0);
-    assert_eq!(i.batched, 1078.0);
+    assert_eq!(i.batched, 1006.0);
     assert_eq!(i.arities, vec![32]);
     let i = inputs(&StarkParams::PREIMAGE_B1024_Q15_P100, 123.0, M_GS);
     assert_eq!(i.arities, vec![8]);
@@ -510,7 +510,7 @@ fn agrees_with_production() {
 #[test]
 fn bchks25_levels_reach_100() {
     // (config, batching, fold, queries, BCIKS20 total)
-    let expect = [(33u16, 100.47, 100.58, 100.78, 77.86), (34, 100.69, 100.72, 100.67, 78.08)];
+    let expect = [(33u16, 100.57, 100.58, 100.78, 77.96), (34, 100.69, 100.72, 100.67, 78.08)];
     for (name, p) in ALL_CONFIGS {
         let i = inputs(p, 123.0, M_GS);
         let b25 = terms(&i, Gap::Bchks25);
