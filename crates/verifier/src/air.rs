@@ -484,3 +484,7 @@ fn keyed_periodic(log_n: usize, zeta: Ext, z_h: Ext, scratch: &mut [Ext], out: &
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "recombination_tests.rs"]
+mod recombination_tests;

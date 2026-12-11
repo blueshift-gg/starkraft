@@ -108,6 +108,21 @@ bits. The 100-bit level therefore does not depend on the 2026 preprint or
 on its curve extension; it does depend on BCHKS25 Theorem 4.2 (not
 independently reviewed here).
 
+**Out-of-domain quotient recomposition.** For a fixed committed trace and
+folding challenge, let `h` be the trace height and `c = 8` the number of
+quotient chunks. The verifier combines the chunks with the vanishing-polynomial
+weights of their disjoint cosets. With chunk polynomials of degree at most `2h`,
+this map reaches every polynomial of degree at most `(c+1)h`. Consequently, for
+any set of at most `(c+1)h + 1` points outside the trace domain, chunks can be
+chosen to satisfy the out-of-domain identity at every point in that set. If the
+folded constraint numerator is nonzero at `v >= 1` trace-domain points, its
+difference from `Z_H` times the recomposed quotient is a nonzero polynomial of
+degree at most `(c+2)h`. The identity then holds at no more than `(c+1)h + v`
+points outside the trace domain. An identically zero difference has no such root
+bound. These are algebraic per-codeword counts. The lower count is 18,433 for config 33 and 4,609 for
+config 34. This observation does not establish a whole-protocol security level
+or a quantum security claim.
+
 * **The extension field and the blowup set the ceiling.** With the quartic
   extension of BabyBear (|F| ≈ 2^123.6), the batching term under BCHKS25
   grows as `M · n / ρ^{3/2}` (`M = N − 1` for `N` batched columns: 1,077
