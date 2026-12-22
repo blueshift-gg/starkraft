@@ -318,3 +318,35 @@ fn fuzz_instructions() {
         }
     }
 }
+
+#[test]
+fn finalize_requires_exhausted_chain() {
+    use solana_instruction_error::InstructionError;
+    use starkraft_verifier_interface::state::chain_link;
+    use stark_protocol::hash::Sha256Impl;
+
+    // Build a streaming chain with one extra committed trailing chunk after the
+    // valid proof: every valid proof chunk verifies and reaches Phase::Done,
+    // leaving h.chain non-zero. Finalize must reject with NOT_COMPLETE (4).
+    let p = proof();
+    let extra = [0xabu8; 16];
+    let mut links = vec![[0u8; 32]; p.plan.len() + 2];
+    links[p.plan.len()] = chain_link::<Sha256Impl>(&[0u8; 32], &extra);
+    for (i, &(off, len)) in p.plan.iter().enumerate().rev() {
+        links[i] = chain_link::<Sha256Impl>(&links[i + 1], &p.wire[off..off + len]);
+    }
+
+    let mut e = Env::new();
+    let init = starkraft_verifier_interface::instruction::initialize_data(CONFIG, 10_000, &p.digest, &p.ctx, &links[0]);
+    let m = e.metas();
+    assert!(e.run(init, m).is_ok());
+    for (i, &(off, len)) in p.plan.iter().enumerate() {
+        let d = starkraft_verifier_interface::instruction::chunk_data(off as u32, &links[i + 1], &p.wire[off..off + len]);
+        assert!(e.run(d, vec![AccountMeta::new(e.session, false)]).is_ok(), "chunk {i}");
+    }
+    assert_ne!(header(&e.accounts[0].1.data).unwrap().chain, [0u8; 32]);
+    let ix = Instruction { program_id: e.program_id, accounts: vec![AccountMeta::new(e.session, false)], data: vec![3u8] };
+    let r = e.m.process_instruction(&ix, &e.accounts);
+    assert_eq!(r.raw_result, Err(InstructionError::Custom(4)), "unexhausted chain must not finalize");
+    assert_ne!(header(&e.accounts[0].1.data).unwrap().status, STATUS_VERIFIED);
+}

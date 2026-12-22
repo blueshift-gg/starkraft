@@ -297,10 +297,23 @@ fn verify_buffered(program_id: &Address, accounts: &mut [AccountView], data: &[u
     // Resumable: each call verifies up to the next cut of the configuration
     // (see `VerifierConfig::buffered_cuts`); the last call completes.
     let cfg = stark_verifier::config_by_id(st.config_id as u16).ok_or(custom(err::BAD_SESSION))?;
+    verify_buffered_window(h, st, buf, proof, cfg.buffered_cuts())
+}
+
+fn verify_buffered_window(
+    h: &mut SessionHeader,
+    st: &mut stark_verifier::VerifierState,
+    buf: &mut stark_verifier::ItemBuffer,
+    proof: &[u8],
+    cuts: &[usize],
+) -> ProgramResult {
     let (start, end) =
-        buffered_window(st.offset as usize, cfg.buffered_cuts(), proof.len()).ok_or(custom(err::NOT_COMPLETE))?;
+        buffered_window(st.offset as usize, cuts, proof.len()).ok_or(custom(err::NOT_COMPLETE))?;
     let (_, r) = step::<Sha256Impl>(st, buf, &proof[start..end]).map_err(verify_err)?;
     if end < proof.len() {
+        if r == StepResult::Complete {
+            return Err(verify_err(VerifyError::TrailingData));
+        }
         return Ok(());
     }
     if r != StepResult::Complete || !is_complete(st) {
@@ -319,14 +332,18 @@ fn finalize(program_id: &Address, accounts: &mut [AccountView], data: &[u8]) -> 
     }
     session_checks(program_id, session)?;
     let mut acc = session.try_borrow_mut()?;
-    let (h, st, _) = split(&mut acc).ok_or(custom(err::BAD_SESSION))?;
+    let r = regions(&mut acc).ok_or(custom(err::BAD_SESSION))?;
+    let (h, st) = (r.header, r.state);
     if h.magic != SESSION_MAGIC || h.status != STATUS_VERIFYING {
         return Err(custom(err::WRONG_STATUS));
     }
     if Clock::get()?.slot > h.expiration_slot {
         return Err(custom(err::EXPIRED));
     }
-    if !is_complete(st) {
+    if !r.proof.is_empty() {
+        return Err(custom(err::WRONG_MODE));
+    }
+    if h.chain != [0; 32] || !is_complete(st) {
         return Err(custom(err::NOT_COMPLETE));
     }
     h.receipt = receipt_hash::<Sha256Impl>(st.config_id as u16, &st.digest, &st.context);
@@ -395,4 +412,40 @@ fn close(program_id: &Address, accounts: &mut [AccountView], data: &[u8]) -> Pro
     session.set_lamports(0);
     recipient.set_lamports(new);
     Ok(())
+}
+
+#[test]
+fn buffered_completion_before_buffer_end_rejects_trailing_data() {
+    let cfg = &stark_verifier::CFG_PREIMAGE;
+    let context = [4; 32];
+    let (digest, mut proof) = starkraft_test_proofs::stream(cfg, &[0x31; 32], &context);
+    // End a window exactly at the proof boundary. Otherwise step itself
+    // sees the extra byte and rejects it before the program's check.
+    let mut cuts = cfg.buffered_cuts().to_vec();
+    cuts.push(proof.len());
+    proof.push(0);
+
+    let mut account = vec![0; SESSION_LEN];
+    let (h, st, buf) = split(&mut account).unwrap();
+    start_session(
+        h,
+        st,
+        buf,
+        &[0; 32],
+        cfg.params.config_id,
+        1_000_000,
+        &digest,
+        &context,
+    )
+    .unwrap();
+    for _ in cfg.buffered_cuts() {
+        verify_buffered_window(h, st, buf, &proof, &cuts).unwrap();
+    }
+    assert_eq!(
+        verify_buffered_window(h, st, buf, &proof, &cuts),
+        Err(verify_err(VerifyError::TrailingData))
+    );
+    assert!(is_complete(st));
+    assert_eq!(h.status, STATUS_VERIFYING);
+    assert_eq!(h.receipt, [0; 32]);
 }

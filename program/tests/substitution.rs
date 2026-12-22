@@ -380,9 +380,7 @@ fn expect(ix: Ix, role: Role, kind: Kind) -> Expect {
             },
             WrongMode => match ix {
                 // A fresh account of the other mode's size.
-                Initialize | InitializeBuffered | Write | Verify | VerifyBuffered => c(err::WRONG_MODE),
-                // Finalize does not check the mode; a buffered proof completes only inside VerifyBuffered.
-                Finalize => c(err::NOT_COMPLETE),
+                Initialize | InitializeBuffered | Write | Verify | Finalize | VerifyBuffered => c(err::WRONG_MODE),
                 Consume | Close => Na("receipts are mode-independent"),
             },
             Missing | WrongSysvar => unreachable!(),
